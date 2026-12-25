@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example.core.network
 
 import com.example.BuildConfig
@@ -23,8 +24,17 @@ data class ServerPingResult(
 object NetworkClient {
     const val DEFAULT_PLACEHOLDER_URL = "https://api.sanad-edu.example/v1/"
 
+    @Volatile
     private var accessTokenProvider: () -> String? = { null }
+
+    @Volatile
     private var deviceIdHashProvider: () -> String = { "unknown" }
+
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
+    @Volatile
+    private var cachedService: PlatformApiService? = null
 
     private val moshi: Moshi by lazy {
         Moshi.Builder()
@@ -32,15 +42,8 @@ object NetworkClient {
             .build()
     }
 
-    fun configureSessionProviders(
-        tokenProvider: () -> String?,
-        androidIdHashProvider: () -> String,
-    ) {
-        accessTokenProvider = tokenProvider
-        deviceIdHashProvider = androidIdHashProvider
-    }
-
-    private fun buildOkHttpClient(): OkHttpClient {
+    // Shared singleton OkHttpClient to reuse TCP/TLS connections and avoid thread pool leaks
+    private val sharedHttpClient: OkHttpClient by lazy {
         val securityHeaderInterceptor = Interceptor { chain ->
             val original = chain.request()
             val reqBuilder = original.newBuilder()
@@ -51,14 +54,15 @@ object NetworkClient {
             accessTokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
                 reqBuilder.header("Authorization", "Bearer $token")
             }
-            // Attach hardware signature nonce for sensitive endpoints
             if (original.url.encodedPath.contains("playback-token") ||
                 original.url.encodedPath.contains("refresh")
             ) {
-                val sig = DeviceSecurityManager.signSessionChallenge(
+                val fullSig = DeviceSecurityManager.signChallengeBase64(
                     "${original.method}:${original.url.encodedPath}"
                 )
-                reqBuilder.header("X-Device-Signature", sig)
+                if (fullSig.isNotEmpty()) {
+                    reqBuilder.header("X-Device-Signature", fullSig)
+                }
             }
             chain.proceed(reqBuilder.build())
         }
@@ -70,12 +74,23 @@ object NetworkClient {
             .addInterceptor(securityHeaderInterceptor)
 
         if (BuildConfig.DEBUG) {
+            // BASIC logs method/URL/status without exposing Authorization headers or request bodies
             val logging = HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BASIC
+                redactHeader("Authorization")
+                redactHeader("X-Device-Signature")
             }
             builder.addInterceptor(logging)
         }
-        return builder.build()
+        builder.build()
+    }
+
+    fun configureSessionProviders(
+        tokenProvider: () -> String?,
+        androidIdHashProvider: () -> String,
+    ) {
+        accessTokenProvider = tokenProvider
+        deviceIdHashProvider = androidIdHashProvider
     }
 
     fun normalizeBaseUrl(rawUrl: String): String {
@@ -84,23 +99,50 @@ object NetworkClient {
         return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
     }
 
+    fun isAllowedServerUrl(normalizedUrl: String, isDebugBuild: Boolean = BuildConfig.DEBUG): Boolean {
+        if (normalizedUrl.startsWith("https://")) return true
+        return isDebugBuild && normalizedUrl.startsWith("http://")
+    }
+
     fun createService(baseUrl: String): PlatformApiService {
         val normalized = normalizeBaseUrl(baseUrl)
-        return Retrofit.Builder()
-            .baseUrl(normalized)
-            .client(buildOkHttpClient())
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(PlatformApiService::class.java)
+        require(isAllowedServerUrl(normalized)) {
+            "Insecure HTTP URLs are blocked in release builds; use https://"
+        }
+        val existing = cachedService
+        if (existing != null && cachedBaseUrl == normalized) {
+            return existing
+        }
+        return synchronized(this) {
+            val doubleChecked = cachedService
+            if (doubleChecked != null && cachedBaseUrl == normalized) {
+                doubleChecked
+            } else {
+                Retrofit.Builder()
+                    .baseUrl(normalized)
+                    .client(sharedHttpClient)
+                    .addConverterFactory(MoshiConverterFactory.create(moshi))
+                    .build()
+                    .create(PlatformApiService::class.java)
+                    .also {
+                        cachedBaseUrl = normalized
+                        cachedService = it
+                    }
+            }
+        }
     }
 
     suspend fun pingServer(rawBaseUrl: String): ServerPingResult = withContext(Dispatchers.IO) {
         val normalized = normalizeBaseUrl(rawBaseUrl)
-        if (!normalized.startsWith("https://") && !normalized.startsWith("http://")) {
+        if (!isAllowedServerUrl(normalized)) {
             return@withContext ServerPingResult(
                 reachable = false,
                 latencyMs = 0,
-                message = "يجب أن يبدأ رابط الخادم بـ https:// (أو http:// للتجربة المحلية)."
+                message = if (BuildConfig.DEBUG) {
+                    "يجب أن يبدأ رابط الخادم بـ https:// (أو http:// للتجربة المحلية)."
+                } else {
+                    "يتطلب إصدار الإنتاج رابط HTTPS آمنًا يبدأ بـ https://."
+                }
             )
         }
         val start = System.currentTimeMillis()

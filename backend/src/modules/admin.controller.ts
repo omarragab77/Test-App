@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 import {
   BadRequestException,
   Body,
@@ -5,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Headers,
   HttpException,
   HttpStatus,
   NotFoundException,
@@ -12,21 +14,44 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { Request } from 'express';
 import { DatabaseService } from '../common/database.service';
 import { RedisService } from '../common/redis.service';
 import { CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '../common/auth.guard';
+import {
+  AddExamQuestionDto,
+  AdminBootstrapDto,
+  AdminLoginDto,
+  BroadcastNotificationDto,
+  CreateActivationBatchDto,
+  CreateCourseDto,
+  CreateExamDto,
+  CreateLessonDto,
+  DeviceChangeDecisionDto,
+  ManualSubscriptionDto,
+  ModerateCommentDto,
+  ToggleDeviceExceptionDto,
+  TusSignatureDto,
+  UpdateCourseStatusDto,
+  UpdateStudentStatusDto,
+} from '../common/dto';
 import {
   TokenPayload,
   createBunnyTusUploadSignature,
   generateActivationCode,
   hashActivationCode,
   hashPassword,
+  isUuid,
+  normalizeClientIp,
   recordAuditLog,
+  sanitizePagination,
   signJwt,
+  timingSafeStringEqual,
   verifyPassword,
 } from '../common/security.utils';
 
@@ -34,8 +59,8 @@ const ADMIN_ROLES: TokenPayload['role'][] = ['teacher', 'content_admin', 'suppor
 
 /**
  * Teacher & Assistants Admin API (/v1/admin/*).
- * Protected by JWT Auth + Role-Based Access Control (RBAC) + immutable audit logging.
- * Supports safe first-run teacher account setup when no admin exists yet (locks itself once claimed).
+ * Protected by live DB-backed JWT Auth, Role-Based Access Control (RBAC), DTO validation,
+ * advisory-locked first-run setup, pagination, idempotency, and append-only audit logging.
  */
 @Controller('v1/admin')
 export class AdminController {
@@ -57,40 +82,41 @@ export class AdminController {
   }
 
   @Post('auth/setup-initial')
-  async setupInitialTeacher(
-    @Body() body: { fullName: string; phone: string; password: string; bootstrapPasscode?: string },
-  ) {
+  async setupInitialTeacher(@Body() body: AdminBootstrapDto) {
     const envPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim();
-    if (envPasscode && body.bootstrapPasscode !== envPasscode) {
+    if (envPasscode && !timingSafeStringEqual(body.bootstrapPasscode || '', envPasscode)) {
       throw new ForbiddenException('رمز التأسيس غير صحيح.');
     }
-    const existing = await this.db.query<{ cnt: string }>(
-      `SELECT COUNT(*)::text AS cnt FROM users WHERE role = 'teacher' AND status = 'active'`,
-    );
-    if (Number(existing.rows[0]?.cnt || 0) > 0) {
-      throw new ForbiddenException('تم إعداد حساب المدرس بالفعل. استخدم تسجيل الدخول.');
-    }
-    const password = String(body.password || '');
-    if (password.length < 10) {
-      throw new BadRequestException('يجب أن تكون كلمة مرور المدرس 10 أحرف على الأقل.');
-    }
-    const hash = hashPassword(password);
-    const created = await this.db.query<{ id: string; full_name: string }>(
-      `INSERT INTO users (full_name, phone, password_hash, role, status)
-       VALUES ($1, $2, $3, 'teacher', 'active')
-       RETURNING id, full_name`,
-      [String(body.fullName || 'المدرس المسؤول').trim(), String(body.phone || '').trim(), hash],
-    );
-    const teacher = created.rows[0];
+
+    const teacher = await this.db.withTransaction(async (client) => {
+      // Advisory lock guarantees two concurrent bootstrap calls cannot create two teacher accounts
+      await client.query(`SELECT pg_advisory_xact_lock(72839104)`);
+      const existing = await client.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM users WHERE role = 'teacher' AND status = 'active'`,
+      );
+      if (Number(existing.rows[0]?.cnt || 0) > 0) {
+        throw new ForbiddenException('تم إعداد حساب المدرس بالفعل. استخدم تسجيل الدخول.');
+      }
+      const hash = hashPassword(body.password);
+      const created = await client.query<{ id: string; full_name: string }>(
+        `INSERT INTO users (full_name, phone, password_hash, role, status)
+         VALUES ($1, $2, $3, 'teacher', 'active')
+         RETURNING id, full_name`,
+        [body.fullName.trim(), body.phone.trim(), hash],
+      );
+      return created.rows[0];
+    });
+
     await recordAuditLog(this.db, teacher.id, 'admin_bootstrap_created', 'user', teacher.id);
     const accessToken = signJwt({ sub: teacher.id, role: 'teacher' }, 60 * 60 * 4, 'access');
     return { accessToken, user: { id: teacher.id, fullName: teacher.full_name, role: 'teacher' } };
   }
 
   @Post('auth/login')
-  async adminLogin(@Body() body: { phone: string; password: string }) {
-    const phone = String(body.phone || '').trim();
-    const allowed = await this.redis.checkRateLimit(`admin_login:${phone}`, 6, 300);
+  async adminLogin(@Body() body: AdminLoginDto, @Req() req: Request) {
+    const phone = body.phone.trim();
+    const clientIp = normalizeClientIp(req.ip);
+    const allowed = await this.redis.checkRateLimit(`admin_login:${clientIp}:${phone}`, 6, 300);
     if (!allowed) {
       throw new HttpException('محاولات كثيرة. تم التقييد مؤقتًا للحماية.', HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -105,9 +131,10 @@ export class AdminController {
       [phone],
     );
     const user = res.rows[0];
-    if (!user || user.status !== 'active' || !ADMIN_ROLES.includes(user.role) || !verifyPassword(String(body.password || ''), user.password_hash)) {
+    if (!user || user.status !== 'active' || !ADMIN_ROLES.includes(user.role) || !verifyPassword(body.password, user.password_hash)) {
       throw new UnauthorizedException('بيانات الدخول غير صحيحة.');
     }
+    await recordAuditLog(this.db, user.id, 'admin_login_succeeded', 'user', user.id);
     const accessToken = signJwt({ sub: user.id, role: user.role }, 60 * 60 * 4, 'access');
     return { accessToken, user: { id: user.id, fullName: user.full_name, role: user.role } };
   }
@@ -153,14 +180,11 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'content_admin')
   @Post('courses')
-  async createCourse(
-    @CurrentUser() actor: TokenPayload,
-    @Body() body: { title: string; subject: string; description?: string; status?: string },
-  ) {
-    const status = ['draft', 'scheduled', 'published'].includes(String(body.status)) ? body.status : 'draft';
+  async createCourse(@CurrentUser() actor: TokenPayload, @Body() body: CreateCourseDto) {
+    const status = body.status || 'draft';
     const created = await this.db.query<{ id: string }>(
       `INSERT INTO courses (title, subject, description, status) VALUES ($1, $2, $3, $4::content_status) RETURNING id`,
-      [String(body.title || '').trim(), String(body.subject || '').trim(), String(body.description || '').trim(), status],
+      [body.title.trim(), body.subject.trim(), String(body.description || '').trim(), status],
     );
     await recordAuditLog(this.db, actor.sub, 'course_created', 'course', created.rows[0].id, { title: body.title });
     return { id: created.rows[0].id, ok: true };
@@ -172,9 +196,14 @@ export class AdminController {
   async updateCourseStatus(
     @CurrentUser() actor: TokenPayload,
     @Param('id') id: string,
-    @Body() body: { status: 'draft' | 'scheduled' | 'published' | 'archived' },
+    @Body() body: UpdateCourseStatusDto,
   ) {
-    await this.db.query(`UPDATE courses SET status = $1::content_status WHERE id = $2`, [body.status, id]);
+    if (!isUuid(id)) throw new BadRequestException('معرّف الكورس غير صالح.');
+    const res = await this.db.query(
+      `UPDATE courses SET status = $1::content_status WHERE id = $2 RETURNING id`,
+      [body.status, id],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('الكورس غير موجود.');
     await recordAuditLog(this.db, actor.sub, 'course_status_changed', 'course', id, { status: body.status });
     return { ok: true };
   }
@@ -185,10 +214,17 @@ export class AdminController {
   async createLesson(
     @CurrentUser() actor: TokenPayload,
     @Param('courseId') courseId: string,
-    @Body() body: { title: string; summary?: string; isFreePreview?: boolean; durationSeconds?: number },
+    @Body() body: CreateLessonDto,
   ) {
+    if (!isUuid(courseId)) throw new BadRequestException('معرّف الكورس غير صالح.');
     return this.db.withTransaction(async (client) => {
-      let unitRes = await client.query<{ id: string }>(`SELECT id FROM units WHERE course_id = $1 ORDER BY position ASC LIMIT 1`, [courseId]);
+      const courseExists = await client.query(`SELECT id FROM courses WHERE id = $1 LIMIT 1`, [courseId]);
+      if (courseExists.rows.length === 0) throw new NotFoundException('الكورس غير موجود.');
+
+      let unitRes = await client.query<{ id: string }>(
+        `SELECT id FROM units WHERE course_id = $1 ORDER BY position ASC LIMIT 1`,
+        [courseId],
+      );
       if (!unitRes.rows[0]) {
         unitRes = await client.query<{ id: string }>(
           `INSERT INTO units (course_id, title, position) VALUES ($1, 'الوحدة الأولى', 1) RETURNING id`,
@@ -198,7 +234,7 @@ export class AdminController {
       const lessonRes = await client.query<{ id: string }>(
         `INSERT INTO lessons (course_id, unit_id, title, summary, is_free_preview, status)
          VALUES ($1, $2, $3, $4, $5, 'published') RETURNING id`,
-        [courseId, unitRes.rows[0].id, String(body.title || '').trim(), String(body.summary || '').trim(), Boolean(body.isFreePreview)],
+        [courseId, unitRes.rows[0].id, body.title.trim(), String(body.summary || '').trim(), Boolean(body.isFreePreview)],
       );
       const videoId = `pending_${crypto.randomUUID()}`;
       await client.query(
@@ -214,16 +250,21 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'content_admin')
   @Post('videos/tus-upload-signature')
-  createTusSignature(@Body() body: { videoId: string }) {
-    return createBunnyTusUploadSignature(String(body.videoId || crypto.randomUUID()));
+  createTusSignature(@Body() body: TusSignatureDto) {
+    return createBunnyTusUploadSignature(body.videoId.trim());
   }
 
   // --- Students, Devices & Change Requests ---
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'support_admin')
   @Get('students')
-  async listStudents(@Query('q') q?: string) {
+  async listStudents(
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
     const search = `%${String(q || '').trim()}%`;
+    const pg = sanitizePagination(page, limit, 100);
     const res = await this.db.query(
       `SELECT u.id, u.full_name AS "fullName", u.student_code AS "studentCode", u.phone, u.status,
               u.guardian_phone AS "guardianPhone",
@@ -233,8 +274,27 @@ export class AdminController {
               ) AS "hasActiveSub"
        FROM users u
        WHERE u.role = 'student' AND ($1 = '%%' OR u.full_name ILIKE $1 OR u.phone ILIKE $1 OR COALESCE(u.student_code,'') ILIKE $1)
-       ORDER BY u.created_at DESC LIMIT 100`,
-      [search],
+       ORDER BY u.created_at DESC LIMIT $2 OFFSET $3`,
+      [search, pg.limit, pg.offset],
+    );
+    return res.rows;
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('teacher', 'support_admin')
+  @Get('devices')
+  async listStudentDevices(@Query('userId') userId?: string) {
+    if (userId && !isUuid(userId)) throw new BadRequestException('معرّف الطالب غير صالح.');
+    const res = await this.db.query(
+      `SELECT d.id, d.user_id AS "userId", u.full_name AS "studentName", d.model,
+              d.os_version AS "osVersion", d.widevine_level AS "widevineLevel",
+              d.is_exception_allowed AS "isExceptionAllowed", d.last_seen_at AS "lastSeenAt",
+              d.revoked_at AS "revokedAt"
+       FROM devices d
+       JOIN users u ON u.id = d.user_id
+       WHERE ($1::uuid IS NULL OR d.user_id = $1::uuid)
+       ORDER BY d.last_seen_at DESC LIMIT 100`,
+      [userId || null],
     );
     return res.rows;
   }
@@ -245,11 +305,17 @@ export class AdminController {
   async setStudentStatus(
     @CurrentUser() actor: TokenPayload,
     @Param('id') id: string,
-    @Body() body: { status: 'active' | 'suspended' },
+    @Body() body: UpdateStudentStatusDto,
   ) {
-    await this.db.query(`UPDATE users SET status = $1::user_status, updated_at = NOW() WHERE id = $2`, [body.status, id]);
+    if (!isUuid(id)) throw new BadRequestException('معرّف الطالب غير صالح.');
+    const updated = await this.db.query(
+      `UPDATE users SET status = $1::user_status, updated_at = NOW() WHERE id = $2 AND role = 'student' RETURNING id`,
+      [body.status, id],
+    );
+    if (updated.rows.length === 0) throw new NotFoundException('الطالب غير موجود.');
     if (body.status === 'suspended') {
       await this.db.query(`UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1`, [id]);
+      await this.redis.revokeUserPlaybackLock(id);
     }
     await recordAuditLog(this.db, actor.sub, 'student_status_updated', 'user', id, { status: body.status });
     return { ok: true };
@@ -261,10 +327,15 @@ export class AdminController {
   async toggleDeviceException(
     @CurrentUser() actor: TokenPayload,
     @Param('id') id: string,
-    @Body() body: { allowed: boolean },
+    @Body() body: ToggleDeviceExceptionDto,
   ) {
-    await this.db.query(`UPDATE devices SET is_exception_allowed = $1 WHERE id = $2`, [Boolean(body.allowed), id]);
-    await recordAuditLog(this.db, actor.sub, 'device_exception_toggled', 'device', id, { allowed: Boolean(body.allowed) });
+    if (!isUuid(id)) throw new BadRequestException('معرّف الجهاز غير صالح.');
+    const res = await this.db.query(
+      `UPDATE devices SET is_exception_allowed = $1 WHERE id = $2 RETURNING id`,
+      [body.allowed, id],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('الجهاز غير موجود.');
+    await recordAuditLog(this.db, actor.sub, 'device_exception_toggled', 'device', id, { allowed: body.allowed });
     return { ok: true };
   }
 
@@ -272,8 +343,14 @@ export class AdminController {
   @Roles('teacher', 'support_admin')
   @Delete('devices/:id')
   async revokeDevice(@CurrentUser() actor: TokenPayload, @Param('id') id: string) {
-    await this.db.query(`UPDATE devices SET revoked_at = NOW() WHERE id = $1`, [id]);
+    if (!isUuid(id)) throw new BadRequestException('معرّف الجهاز غير صالح.');
+    const res = await this.db.query<{ user_id: string }>(
+      `UPDATE devices SET revoked_at = NOW() WHERE id = $1 RETURNING user_id`,
+      [id],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('الجهاز غير موجود.');
     await this.db.query(`UPDATE sessions SET revoked_at = NOW() WHERE device_id = $1`, [id]);
+    await this.redis.revokeUserPlaybackLock(res.rows[0].user_id);
     await recordAuditLog(this.db, actor.sub, 'device_revoked', 'device', id);
     return { ok: true };
   }
@@ -287,7 +364,7 @@ export class AdminController {
               r.reason, r.status, r.created_at AS "createdAt"
        FROM device_change_requests r
        JOIN users u ON u.id = r.user_id
-       ORDER BY r.created_at DESC LIMIT 100`,
+       ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 100`,
     );
     return res.rows;
   }
@@ -298,20 +375,22 @@ export class AdminController {
   async decideDeviceChange(
     @CurrentUser() actor: TokenPayload,
     @Param('id') id: string,
-    @Body() body: { decision: 'approved' | 'rejected' },
+    @Body() body: DeviceChangeDecisionDto,
   ) {
+    if (!isUuid(id)) throw new BadRequestException('معرّف الطلب غير صالح.');
     return this.db.withTransaction(async (client) => {
       const reqRes = await client.query<{ user_id: string; old_device_id: string | null }>(
         `UPDATE device_change_requests
          SET status = $1, reviewed_by = $2, reviewed_at = NOW()
-         WHERE id = $3 RETURNING user_id, old_device_id`,
+         WHERE id = $3 AND status = 'pending' RETURNING user_id, old_device_id`,
         [body.decision, actor.sub, id],
       );
       const row = reqRes.rows[0];
-      if (!row) throw new NotFoundException('الطلب غير موجود.');
+      if (!row) throw new BadRequestException('الطلب غير موجود أو تمت مراجعته بالفعل.');
       if (body.decision === 'approved' && row.old_device_id) {
         await client.query(`UPDATE devices SET revoked_at = NOW() WHERE id = $1`, [row.old_device_id]);
         await client.query(`UPDATE sessions SET revoked_at = NOW() WHERE device_id = $1`, [row.old_device_id]);
+        await this.redis.revokeUserPlaybackLock(row.user_id);
       }
       await recordAuditLog(this.db, actor.sub, `device_change_${body.decision}`, 'device_change_request', id);
       return { ok: true };
@@ -335,16 +414,33 @@ export class AdminController {
   @Post('subscriptions/manual')
   async activateManualSubscription(
     @CurrentUser() actor: TokenPayload,
-    @Body() body: { userId: string; planId: string; durationDays?: number; method?: string; reference?: string },
+    @Body() body: ManualSubscriptionDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
+    const cleanKey = idempotencyKey?.trim().slice(0, 128) || '';
     return this.db.withTransaction(async (client) => {
+      if (cleanKey) {
+        const cached = await client.query<{ response_json: unknown }>(
+          `SELECT response_json FROM idempotency_keys
+           WHERE idempotency_key = $1 AND user_id = $2 AND scope = 'manual_sub' LIMIT 1`,
+          [cleanKey, actor.sub],
+        );
+        if (cached.rows[0]) return cached.rows[0].response_json;
+      }
+
       const planRes = await client.query<{ duration_days: number; price_piasters: number }>(
         `SELECT COALESCE(duration_days, 30) AS duration_days, price_piasters FROM plans WHERE id = $1`,
         [body.planId],
       );
       const plan = planRes.rows[0];
       if (!plan) throw new NotFoundException('الباقة غير موجودة.');
-      const days = Number(body.durationDays) || plan.duration_days;
+
+      const userExists = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'student' LIMIT 1`, [
+        body.userId,
+      ]);
+      if (userExists.rows.length === 0) throw new NotFoundException('الطالب غير موجود.');
+
+      const days = body.durationDays || plan.duration_days;
       const sub = await client.query<{ id: string }>(
         `INSERT INTO subscriptions (user_id, plan_id, starts_at, ends_at, status)
          VALUES ($1, $2, NOW(), NOW() + ($3 || ' days')::interval, 'active') RETURNING id`,
@@ -355,37 +451,66 @@ export class AdminController {
          VALUES ($1, $2, $3, $4, $5, $6, 'confirmed')`,
         [sub.rows[0].id, body.userId, plan.price_piasters, body.method || 'cash_center', body.reference || null, actor.sub],
       );
-      await recordAuditLog(this.db, actor.sub, 'subscription_manual_activated', 'subscription', sub.rows[0].id, { userId: body.userId, days });
-      return { ok: true, subscriptionId: sub.rows[0].id };
+      await recordAuditLog(this.db, actor.sub, 'subscription_manual_activated', 'subscription', sub.rows[0].id, {
+        userId: body.userId,
+        days,
+      });
+
+      const response = { ok: true, subscriptionId: sub.rows[0].id };
+      if (cleanKey) {
+        await client.query(
+          `INSERT INTO idempotency_keys (idempotency_key, user_id, scope, response_json)
+           VALUES ($1, $2, 'manual_sub', $3::jsonb)
+           ON CONFLICT (idempotency_key, user_id, scope) DO NOTHING`,
+          [cleanKey, actor.sub, JSON.stringify(response)],
+        );
+      }
+      return response;
     });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'finance_admin')
+  @Get('activation-batches')
+  async listActivationBatches() {
+    const res = await this.db.query(
+      `SELECT b.id, b.label, p.name AS "planName", b.quantity, b.revoked_at AS "revokedAt",
+              b.created_at AS "createdAt",
+              (SELECT COUNT(*)::int FROM activation_codes ac WHERE ac.batch_id = b.id AND ac.redeemed_at IS NOT NULL) AS "redeemedCount"
+       FROM activation_code_batches b
+       JOIN plans p ON p.id = b.plan_id
+       ORDER BY b.created_at DESC LIMIT 100`,
+    );
+    return res.rows;
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('teacher', 'finance_admin')
   @Post('activation-batches')
-  async createActivationBatch(
-    @CurrentUser() actor: TokenPayload,
-    @Body() body: { planId: string; label: string; quantity: number },
-  ) {
-    const quantity = Math.max(1, Math.min(200, Number(body.quantity) || 10));
+  async createActivationBatch(@CurrentUser() actor: TokenPayload, @Body() body: CreateActivationBatchDto) {
+    const quantity = Math.max(1, Math.min(200, body.quantity));
     return this.db.withTransaction(async (client) => {
+      const planCheck = await client.query(`SELECT id FROM plans WHERE id = $1 LIMIT 1`, [body.planId]);
+      if (planCheck.rows.length === 0) throw new NotFoundException('الباقة غير موجودة.');
+
       const batchRes = await client.query<{ id: string }>(
         `INSERT INTO activation_code_batches (plan_id, label, quantity, created_by)
          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [body.planId, String(body.label || 'دفعة جديدة').trim(), quantity, actor.sub],
+        [body.planId, body.label.trim(), quantity, actor.sub],
       );
       const batchId = batchRes.rows[0].id;
       const plainCodes: string[] = [];
       for (let i = 0; i < quantity; i++) {
         const plain = generateActivationCode();
         plainCodes.push(plain);
-        await client.query(
-          `INSERT INTO activation_codes (batch_id, code_hash) VALUES ($1, $2)`,
-          [batchId, hashActivationCode(plain)],
-        );
+        await client.query(`INSERT INTO activation_codes (batch_id, code_hash) VALUES ($1, $2)`, [
+          batchId,
+          hashActivationCode(plain),
+        ]);
       }
-      await recordAuditLog(this.db, actor.sub, 'activation_batch_created', 'activation_code_batch', batchId, { quantity });
-      // Returned ONCE to the teacher to print/distribute; only SHA-256 + pepper hashes are stored in PostgreSQL!
+      await recordAuditLog(this.db, actor.sub, 'activation_batch_created', 'activation_code_batch', batchId, {
+        quantity,
+      });
       return { batchId, quantity, codes: plainCodes };
     });
   }
@@ -394,7 +519,12 @@ export class AdminController {
   @Roles('teacher', 'finance_admin')
   @Post('activation-batches/:id/revoke')
   async revokeActivationBatch(@CurrentUser() actor: TokenPayload, @Param('id') id: string) {
-    await this.db.query(`UPDATE activation_code_batches SET revoked_at = NOW() WHERE id = $1`, [id]);
+    if (!isUuid(id)) throw new BadRequestException('معرّف الدفعة غير صالح.');
+    const res = await this.db.query(
+      `UPDATE activation_code_batches SET revoked_at = COALESCE(revoked_at, NOW()) WHERE id = $1 RETURNING id`,
+      [id],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('الدفعة غير موجودة.');
     await recordAuditLog(this.db, actor.sub, 'activation_batch_revoked', 'activation_code_batch', id);
     return { ok: true };
   }
@@ -402,13 +532,15 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'finance_admin')
   @Get('payments')
-  async listPayments() {
+  async listPayments(@Query('page') page?: string, @Query('limit') limit?: string) {
+    const pg = sanitizePagination(page, limit, 100);
     const res = await this.db.query(
       `SELECT p.id, u.full_name AS "studentName", p.amount_piasters AS "amountPiasters",
               p.method, p.reference, p.status, p.created_at AS "createdAt"
        FROM payments p
        JOIN users u ON u.id = p.user_id
-       ORDER BY p.created_at DESC LIMIT 100`,
+       ORDER BY p.created_at DESC LIMIT $1 OFFSET $2`,
+      [pg.limit, pg.offset],
     );
     return res.rows;
   }
@@ -431,14 +563,13 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'content_admin')
   @Post('exams')
-  async createExam(
-    @CurrentUser() actor: TokenPayload,
-    @Body() body: { courseId: string; title: string; durationMinutes: number; attemptsAllowed: number },
-  ) {
+  async createExam(@CurrentUser() actor: TokenPayload, @Body() body: CreateExamDto) {
+    const courseCheck = await this.db.query(`SELECT id FROM courses WHERE id = $1 LIMIT 1`, [body.courseId]);
+    if (courseCheck.rows.length === 0) throw new NotFoundException('الكورس غير موجود.');
     const res = await this.db.query<{ id: string }>(
       `INSERT INTO exams (course_id, title, duration_minutes, attempts_allowed, status)
        VALUES ($1, $2, $3, $4, 'published') RETURNING id`,
-      [body.courseId, String(body.title || '').trim(), Math.max(5, Number(body.durationMinutes) || 15), Math.max(1, Number(body.attemptsAllowed) || 1)],
+      [body.courseId, body.title.trim(), body.durationMinutes, body.attemptsAllowed],
     );
     await recordAuditLog(this.db, actor.sub, 'exam_created', 'exam', res.rows[0].id, { title: body.title });
     return { id: res.rows[0].id, ok: true };
@@ -450,22 +581,27 @@ export class AdminController {
   async addExamQuestion(
     @CurrentUser() actor: TokenPayload,
     @Param('examId') examId: string,
-    @Body() body: { type: 'mcq' | 'true_false'; prompt: string; options: string[]; correctIndex: number; explanation?: string; points: number },
+    @Body() body: AddExamQuestionDto,
   ) {
+    if (!isUuid(examId)) throw new BadRequestException('معرّف الامتحان غير صالح.');
+    const options = body.type === 'true_false' ? ['صواب', 'خطأ'] : body.options.map((o) => o.trim()).filter(Boolean);
+    if (body.correctIndex < 0 || body.correctIndex >= options.length) {
+      throw new BadRequestException('فهرس الإجابة الصحيحة خارج نطاق الاختيارات المتاحة.');
+    }
     const posRes = await this.db.query<{ next_pos: number }>(
       `SELECT COALESCE(MAX(position), 0)::int + 1 AS next_pos FROM exam_questions WHERE exam_id = $1`,
       [examId],
     );
     const jsonBody = {
-      prompt: String(body.prompt || '').trim(),
-      options: Array.isArray(body.options) ? body.options : ['صواب', 'خطأ'],
-      correctIndex: Math.max(0, Number(body.correctIndex) || 0),
+      prompt: body.prompt.trim(),
+      options,
+      correctIndex: body.correctIndex,
       explanation: String(body.explanation || '').trim(),
     };
     const res = await this.db.query<{ id: string }>(
       `INSERT INTO exam_questions (exam_id, position, type, body, points)
        VALUES ($1, $2, $3, $4::jsonb, $5) RETURNING id`,
-      [examId, posRes.rows[0].next_pos, body.type || 'mcq', JSON.stringify(jsonBody), Math.max(1, Number(body.points) || 5)],
+      [examId, posRes.rows[0].next_pos, body.type, JSON.stringify(jsonBody), body.points],
     );
     await recordAuditLog(this.db, actor.sub, 'question_added', 'exam_question', res.rows[0].id, { examId });
     return { id: res.rows[0].id, ok: true };
@@ -475,14 +611,16 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher', 'support_admin')
   @Get('comments')
-  async listComments() {
+  async listComments(@Query('page') page?: string, @Query('limit') limit?: string) {
+    const pg = sanitizePagination(page, limit, 100);
     const res = await this.db.query(
       `SELECT lc.id, l.title AS "lessonTitle", u.full_name AS "authorName",
               lc.content, lc.status, lc.created_at AS "createdAt"
        FROM lesson_comments lc
        JOIN lessons l ON l.id = lc.lesson_id
        JOIN users u ON u.id = lc.user_id
-       ORDER BY (lc.status = 'pending_moderation') DESC, lc.created_at DESC LIMIT 100`,
+       ORDER BY (lc.status = 'pending_moderation') DESC, lc.created_at DESC LIMIT $1 OFFSET $2`,
+      [pg.limit, pg.offset],
     );
     return res.rows;
   }
@@ -493,12 +631,14 @@ export class AdminController {
   async moderateComment(
     @CurrentUser() actor: TokenPayload,
     @Param('id') id: string,
-    @Body() body: { status: 'approved' | 'rejected' },
+    @Body() body: ModerateCommentDto,
   ) {
-    await this.db.query(
-      `UPDATE lesson_comments SET status = $1::comment_status, moderated_by = $2 WHERE id = $3`,
+    if (!isUuid(id)) throw new BadRequestException('معرّف التعليق غير صالح.');
+    const res = await this.db.query(
+      `UPDATE lesson_comments SET status = $1::comment_status, moderated_by = $2 WHERE id = $3 RETURNING id`,
       [body.status, actor.sub, id],
     );
+    if (res.rows.length === 0) throw new NotFoundException('التعليق غير موجود.');
     await recordAuditLog(this.db, actor.sub, `comment_${body.status}`, 'lesson_comment', id);
     return { ok: true };
   }
@@ -526,30 +666,31 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher')
   @Post('notifications/broadcast')
-  async broadcastNotification(
-    @CurrentUser() actor: TokenPayload,
-    @Body() body: { title: string; body: string; courseId?: string; category?: string },
-  ) {
+  async broadcastNotification(@CurrentUser() actor: TokenPayload, @Body() body: BroadcastNotificationDto) {
     const res = await this.db.query<{ id: string }>(
       `INSERT INTO notifications (course_id, title, body, category)
        VALUES ($1, $2, $3, $4) RETURNING id`,
-      [body.courseId || null, String(body.title || '').trim(), String(body.body || '').trim(), String(body.category || 'lesson').slice(0, 40)],
+      [body.courseId || null, body.title.trim(), body.body.trim(), String(body.category || 'lesson').slice(0, 40)],
     );
-    await recordAuditLog(this.db, actor.sub, 'notification_broadcast', 'notification', res.rows[0].id, { title: body.title });
+    await recordAuditLog(this.db, actor.sub, 'notification_broadcast', 'notification', res.rows[0].id, {
+      title: body.title,
+    });
     return { ok: true, id: res.rows[0].id };
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('teacher')
   @Get('audit-logs')
-  async listAuditLogs() {
+  async listAuditLogs(@Query('page') page?: string, @Query('limit') limit?: string) {
+    const pg = sanitizePagination(page, limit, 100);
     const res = await this.db.query(
       `SELECT a.id, COALESCE(u.full_name, 'النظام') AS "actorName",
               a.action, a.entity_type AS "entityType", a.entity_id AS "entityId",
               a.metadata, a.created_at AS "createdAt"
        FROM audit_logs a
        LEFT JOIN users u ON u.id = a.actor_id
-       ORDER BY a.created_at DESC LIMIT 100`,
+       ORDER BY a.created_at DESC LIMIT $1 OFFSET $2`,
+      [pg.limit, pg.offset],
     );
     return res.rows;
   }

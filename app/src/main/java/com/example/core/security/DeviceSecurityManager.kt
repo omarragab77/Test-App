@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example.core.security
 
 import android.annotation.SuppressLint
@@ -26,6 +27,7 @@ data class DeviceTelemetry(
     val sdkInt: Int,
     val appVersion: String,
     val androidIdMasked: String,
+    /** Full 64-character SHA-256 hex digest matching PostgreSQL devices.android_id_hash CHAR(64). */
     val androidIdHash: String,
     val widevineLevel: String,
     val keystoreKeyFingerprint: String,
@@ -159,21 +161,53 @@ object DeviceSecurityManager {
         }
     }
 
-    fun signSessionChallenge(challenge: String): String {
+    /**
+     * Returns the X.509 PEM public key (`-----BEGIN PUBLIC KEY-----...`) for server verification.
+     */
+    fun getPublicKeyPem(): String {
+        return try {
+            val (ready, _) = ensureHardwareKeyPair()
+            if (!ready) return ""
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            val cert = keyStore.getCertificate(KEY_ALIAS) ?: return ""
+            val encoded = Base64.encodeToString(cert.publicKey.encoded, Base64.NO_WRAP)
+            val lines = encoded.chunked(64).joinToString("\n")
+            "-----BEGIN PUBLIC KEY-----\n$lines\n-----END PUBLIC KEY-----"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /**
+     * Returns the FULL untruncated Base64 ECDSA P-256 signature for API headers & backend verification.
+     */
+    fun signChallengeBase64(challenge: String): String {
         return try {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
             val privateKey = keyStore.getKey(KEY_ALIAS, null) as? java.security.PrivateKey
                 ?: run {
                     ensureHardwareKeyPair()
                     keyStore.getKey(KEY_ALIAS, null) as? java.security.PrivateKey
-                } ?: return "unavailable"
+                } ?: return ""
             val signature = Signature.getInstance("SHA256withECDSA").apply {
                 initSign(privateKey)
                 update(challenge.toByteArray(Charsets.UTF_8))
             }.sign()
-            Base64.encodeToString(signature, Base64.NO_WRAP).take(28) + "…"
+            Base64.encodeToString(signature, Base64.NO_WRAP)
         } catch (_: Exception) {
-            "sign-error"
+            ""
+        }
+    }
+
+    /**
+     * Shortened signature preview strictly for UI diagnostics in AccountScreen.
+     */
+    fun signSessionChallenge(challenge: String): String {
+        val raw = signChallengeBase64(challenge)
+        return when {
+            raw.isEmpty() -> "unavailable"
+            raw.length > 28 -> raw.take(28) + "…"
+            else -> raw
         }
     }
 
@@ -187,10 +221,9 @@ object DeviceSecurityManager {
         val hashHex = try {
             MessageDigest.getInstance("SHA-256")
                 .digest(rawId.toByteArray(Charsets.UTF_8))
-                .take(6)
                 .joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {
-            "n/a"
+            "0".repeat(64)
         }
         val (ready, fingerprint) = ensureHardwareKeyPair()
         val appVer = try {

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example.data.repository
 
 import android.content.Context
@@ -31,6 +32,8 @@ import com.example.data.local.UserEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,7 +84,14 @@ class SanadRepository(private val context: Context) {
     fun observeLessons(courseId: String): Flow<List<LessonEntity>> = dao.observeLessonsForCourse(courseId)
     fun observeComments(lessonId: String): Flow<List<LessonCommentEntity>> = dao.observeCommentsForLesson(lessonId)
 
-    // Simple in-memory rate limiter for activation code attempts (protects against brute-forcing)
+    // In-memory concurrency guards preventing double-tap race conditions on sensitive mutations
+    private val redeemMutex = Mutex()
+    private val examSubmitMutex = Mutex()
+
+    @Volatile
+    private var inMemoryAccessToken: String? = null
+
+    // In-memory rate limiter for activation code attempts (protects against brute-forcing)
     private var failedCodeAttempts = 0
     private var rateLimitUntilMillis = 0L
 
@@ -139,14 +149,14 @@ class SanadRepository(private val context: Context) {
             it[PrefKeys.USE_REMOTE_BACKEND] = useRemote
         }
         NetworkClient.configureSessionProviders(
-            tokenProvider = { null },
+            tokenProvider = { inMemoryAccessToken },
             androidIdHashProvider = { telemetry.androidIdHash }
         )
     }
 
     suspend fun pingRemoteServer(baseUrl: String): ServerPingResult {
         NetworkClient.configureSessionProviders(
-            tokenProvider = { null },
+            tokenProvider = { inMemoryAccessToken },
             androidIdHashProvider = { telemetry.androidIdHash }
         )
         return NetworkClient.pingServer(baseUrl)
@@ -191,10 +201,12 @@ class SanadRepository(private val context: Context) {
     }
 
     suspend fun signOut() {
+        inMemoryAccessToken = null
         context.dataStore.edit { it[PrefKeys.IS_LOGGED_IN] = false }
     }
 
     suspend fun deleteAccount() {
+        inMemoryAccessToken = null
         dao.clearUsers()
         dao.clearProgress()
         dao.clearExamAttempts()
@@ -275,15 +287,15 @@ class SanadRepository(private val context: Context) {
         )
     }
 
-    suspend fun redeemActivationCode(rawCode: String): CodeRedemptionResult {
+    suspend fun redeemActivationCode(rawCode: String): CodeRedemptionResult = redeemMutex.withLock {
         val now = System.currentTimeMillis()
         if (now < rateLimitUntilMillis) {
             val secsLeft = ((rateLimitUntilMillis - now) / 1000L).coerceAtLeast(1)
-            return CodeRedemptionResult.Error("تم إيقاف المحاولات مؤقتًا للحماية. انتظر $secsLeft ثانية.")
+            return@withLock CodeRedemptionResult.Error("تم إيقاف المحاولات مؤقتًا للحماية. انتظر $secsLeft ثانية.")
         }
         val normalized = rawCode.trim().uppercase(Locale.US)
         if (normalized.length < 6) {
-            return CodeRedemptionResult.Error("أدخل كود تفعيل صحيحًا (مثل SND-2026-CHEM).")
+            return@withLock CodeRedemptionResult.Error("أدخل كود تفعيل صحيحًا (مثل SND-2026-CHEM).")
         }
         val codeEntity = dao.findActivationCode(normalized)
         if (codeEntity == null || codeEntity.isRedeemed) {
@@ -291,9 +303,9 @@ class SanadRepository(private val context: Context) {
             if (failedCodeAttempts >= 5) {
                 rateLimitUntilMillis = now + 30_000L
                 failedCodeAttempts = 0
-                return CodeRedemptionResult.Error("تجاوزت عدد المحاولات المسموحة. تم التقييد لمدة ٣٠ ثانية.")
+                return@withLock CodeRedemptionResult.Error("تجاوزت عدد المحاولات المسموحة. تم التقييد لمدة ٣٠ ثانية.")
             }
-            return CodeRedemptionResult.Error(
+            return@withLock CodeRedemptionResult.Error(
                 if (codeEntity?.isRedeemed == true) "تم استخدام هذا الكود من قبل (الكود يعمل مرة واحدة فقط)."
                 else "كود التفعيل غير صحيح. تأكد من الحروف وجرّب مرة أخرى."
             )
@@ -347,7 +359,7 @@ class SanadRepository(private val context: Context) {
             )
         )
 
-        return CodeRedemptionResult.Success(codeEntity.planName, codeEntity.durationDays)
+        return@withLock CodeRedemptionResult.Success(codeEntity.planName, codeEntity.durationDays)
     }
 
     suspend fun requestDeviceChange(deviceId: String): String {
@@ -377,7 +389,7 @@ class SanadRepository(private val context: Context) {
         exam: ExamEntity,
         questions: List<ExamQuestionEntity>,
         answers: Map<String, Int>,
-    ): ExamAttemptEntity {
+    ): ExamAttemptEntity = examSubmitMutex.withLock {
         var earned = 0
         val total = questions.sumOf { it.points }.coerceAtLeast(1)
         val snapshotParts = mutableListOf<String>()
@@ -391,7 +403,7 @@ class SanadRepository(private val context: Context) {
         val pct = ((earned * 100f) / total).toInt()
         val timeText = SimpleDateFormat("yyyy/MM/dd · HH:mm", Locale.US).format(Date())
         val attempt = ExamAttemptEntity(
-            id = "att-${System.currentTimeMillis() % 1000000}",
+            id = "att-${UUID.randomUUID().toString().take(8)}",
             examId = exam.id,
             examTitle = exam.title,
             courseTitle = exam.courseTitle,
@@ -403,7 +415,7 @@ class SanadRepository(private val context: Context) {
         )
         dao.insertExamAttempt(attempt)
         dao.incrementExamAttempts(exam.id)
-        return attempt
+        return@withLock attempt
     }
 
     suspend fun markNotificationRead(id: String) = dao.markNotificationRead(id)

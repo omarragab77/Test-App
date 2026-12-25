@@ -36,6 +36,7 @@ import {
 import {
   adminApi,
   AdminCourse,
+  AdminDeviceRow,
   AdminStudent,
   CreateLessonResult,
   DeviceChangeRequest,
@@ -470,6 +471,7 @@ export const CoursesSection: React.FC = () => {
 export const StudentsSection: React.FC = () => {
   const { message } = App.useApp();
   const [students, setStudents] = useState<AdminStudent[]>([]);
+  const [devices, setDevices] = useState<AdminDeviceRow[]>([]);
   const [requests, setRequests] = useState<DeviceChangeRequest[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -479,11 +481,13 @@ export const StudentsSection: React.FC = () => {
   const loadStudents = async (search = query) => {
     setLoading(true);
     try {
-      const [s, r] = await Promise.all([
+      const [s, d, r] = await Promise.all([
         adminApi.listStudents(search),
+        adminApi.listDevices(),
         adminApi.listDeviceChangeRequests(),
       ]);
       setStudents(s);
+      setDevices(d);
       setRequests(r);
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر تحميل بيانات الطلاب.');
@@ -495,6 +499,26 @@ export const StudentsSection: React.FC = () => {
   useEffect(() => {
     void loadStudents('');
   }, []);
+
+  const handleToggleException = async (deviceId: string, allowed: boolean) => {
+    try {
+      await adminApi.toggleDeviceException(deviceId, allowed);
+      message.success(allowed ? 'تم منح استثناء جهاز ثانٍ.' : 'تم إلغاء استثناء الجهاز الثاني.');
+      await loadStudents();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'تعذر تحديث الاستثناء.');
+    }
+  };
+
+  const handleRevokeSingleDevice = async (deviceId: string) => {
+    try {
+      await adminApi.revokeDevice(deviceId);
+      message.success('تم إلغاء تفعيل الجهاز وإنهاء جميع جلساته.');
+      await loadStudents();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'تعذر إلغاء الجهاز.');
+    }
+  };
 
   const handleToggleStatus = async (student: AdminStudent) => {
     const nextStatus = student.status === 'active' ? 'suspended' : 'active';
@@ -652,6 +676,63 @@ export const StudentsSection: React.FC = () => {
                     ]}
                   />
                 </Space>
+              ),
+            },
+            {
+              key: 'devices',
+              label: `الأجهزة المسجلة (${devices.filter((d) => !d.revokedAt).length})`,
+              children: (
+                <Table<AdminDeviceRow>
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={devices}
+                  scroll={{ x: 760 }}
+                  pagination={{ pageSize: 10 }}
+                  columns={[
+                    { title: 'الطالب', dataIndex: 'studentName' },
+                    { title: 'الجهاز', dataIndex: 'model' },
+                    { title: 'النظام', dataIndex: 'osVersion', width: 110 },
+                    { title: 'Widevine', dataIndex: 'widevineLevel', width: 110 },
+                    {
+                      title: 'استثناء جهاز ثانٍ',
+                      dataIndex: 'isExceptionAllowed',
+                      width: 140,
+                      render: (allowed: boolean, row) => (
+                        <Switch
+                          size="small"
+                          checked={allowed}
+                          disabled={Boolean(row.revokedAt)}
+                          onChange={(checked) => void handleToggleException(row.id, checked)}
+                        />
+                      ),
+                    },
+                    {
+                      title: 'الحالة',
+                      dataIndex: 'revokedAt',
+                      width: 100,
+                      render: (revokedAt: string | null) => (
+                        <Tag color={revokedAt ? 'red' : 'green'}>{revokedAt ? 'ملغى' : 'نشط'}</Tag>
+                      ),
+                    },
+                    {
+                      title: 'إجراء',
+                      width: 110,
+                      render: (_, row) =>
+                        row.revokedAt ? (
+                          <Text type="secondary">—</Text>
+                        ) : (
+                          <Popconfirm
+                            title="تأكيد إلغاء الجهاز وإنهاء جلساته؟"
+                            onConfirm={() => void handleRevokeSingleDevice(row.id)}
+                          >
+                            <Button size="small" danger icon={<DeleteOutlined />}>
+                              إلغاء
+                            </Button>
+                          </Popconfirm>
+                        ),
+                    },
+                  ]}
+                />
               ),
             },
             {

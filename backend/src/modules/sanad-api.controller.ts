@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 import {
   BadRequestException,
   Body,
@@ -5,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Headers,
   HttpException,
   HttpStatus,
   NotFoundException,
@@ -21,10 +23,28 @@ import { DatabaseService } from '../common/database.service';
 import { RedisService } from '../common/redis.service';
 import { CurrentUser, JwtAuthGuard } from '../common/auth.guard';
 import {
+  DeviceChangeRequestDto,
+  ExamAutosaveDto,
+  HeartbeatDto,
+  LessonCommentDto,
+  LessonFeedbackDto,
+  LessonReportDto,
+  OtpVerifyDto,
+  PlaybackTokenDto,
+  RedeemCodeDto,
+  RefreshTokenDto,
+  RegisterDto,
+  ReleasePlaybackDto,
+  StudentLoginDto,
+} from '../common/dto';
+import {
   TokenPayload,
   generateBunnySignedPlaybackUrl,
+  generateSignedStorageUrl,
   hashActivationCode,
   hashPassword,
+  isUuid,
+  normalizeClientIp,
   sha256Hex,
   signJwt,
   verifyDeviceEcdsaSignature,
@@ -34,8 +54,9 @@ import {
 
 /**
  * Student-facing REST API v1 — matches Android PlatformApiService.kt 1-to-1.
- * All queries are parameterized, sensitive mutations run inside PostgreSQL transactions,
- * and playback sessions enforce Redis single-stream locking + 90% actual watch-time rule.
+ * All queries are parameterized, inputs validated with class-validator DTOs,
+ * sensitive mutations execute inside PostgreSQL transactions, and playback enforces
+ * Redis single-stream locking + elapsed-time-bounded 90% completion.
  */
 @Controller('v1')
 export class SanadApiController {
@@ -62,24 +83,10 @@ export class SanadApiController {
 
   // --- Auth & OTP ---
   @Post('auth/register')
-  async register(
-    @Body()
-    body: {
-      fullName: string;
-      phone: string;
-      password: string;
-      gradeId: string;
-      guardianPhone?: string;
-      isUnder15?: boolean;
-      guardianConsentAccepted?: boolean;
-    },
-  ) {
-    const phone = String(body.phone || '').trim();
-    const fullName = String(body.fullName || '').trim();
-    const password = String(body.password || '');
-    if (fullName.length < 3 || phone.length < 10 || password.length < 8) {
-      throw new BadRequestException('تحقق من الاسم ورقم الهاتف وكلمة المرور (8 أحرف على الأقل).');
-    }
+  async register(@Body() body: RegisterDto, @Req() req: Request) {
+    const phone = body.phone.trim();
+    const fullName = body.fullName.trim();
+    const clientIp = normalizeClientIp(req.ip);
     if (!body.guardianConsentAccepted) {
       throw new BadRequestException('يلزم الموافقة على سياسة الخصوصية وحماية البيانات.');
     }
@@ -87,35 +94,56 @@ export class SanadApiController {
       throw new BadRequestException('رقم ولي الأمر إلزامي للطلاب دون سن 15 عامًا.');
     }
 
-    const allowed = await this.redis.checkRateLimit(`register:${phone}`, 5, 600);
+    const allowed = await this.redis.checkRateLimit(`register:${clientIp}:${phone}`, 5, 600);
     if (!allowed) {
       throw new HttpException('محاولات كثيرة. حاول بعد دقائق.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    const passwordHash = hashPassword(password);
+    const existing = await this.db.query<{ id: string }>(
+      `SELECT id FROM users WHERE phone = $1 LIMIT 1`,
+      [phone],
+    );
+    if (existing.rows.length > 0) {
+      // Return generic success message to avoid leaking account existence or overwriting OTPs
+      return { ok: true, messageAr: 'إذا لم يكن الرقم مسجلًا مسبقًا، فسيصلك رمز التحقق (OTP) قريبًا.' };
+    }
+
+    const passwordHash = hashPassword(body.password);
     const studentCode = `SND-${crypto.randomInt(1000, 9999)}`;
     await this.db.query(
       `INSERT INTO users (full_name, student_code, phone, password_hash, role, grade_id, guardian_phone, is_under_15, guardian_consent_at, status)
        VALUES ($1, $2, $3, $4, 'student', $5, $6, $7, NOW(), 'active')
        ON CONFLICT (phone) DO NOTHING`,
-      [fullName, studentCode, phone, passwordHash, body.gradeId || null, body.guardianPhone?.trim() || null, Boolean(body.isUnder15)],
+      [
+        fullName,
+        studentCode,
+        phone,
+        passwordHash,
+        body.gradeId || null,
+        body.guardianPhone?.trim() || null,
+        Boolean(body.isUnder15),
+      ],
     );
 
     const otp = String(crypto.randomInt(100000, 999999));
     await this.redis.storeOtp(phone, 'register', sha256Hex(otp), 300);
 
-    // Production: dispatch via WhatsApp Cloud API first, SMS fallback (process.env.WHATSAPP_API_TOKEN)
-    return { ok: true, messageAr: 'تم إرسال رمز التحقق (OTP) إلى رقم هاتفك.' };
+    // Production: dispatch `otp` via WhatsApp Cloud API first, SMS fallback (process.env.WHATSAPP_API_TOKEN).
+    // Never log OTP values or return them in API responses.
+    return { ok: true, messageAr: 'إذا لم يكن الرقم مسجلًا مسبقًا، فسيصلك رمز التحقق (OTP) قريبًا.' };
   }
 
   @Post('auth/otp/verify')
-  async verifyOtp(
-    @Body() body: { phone: string; code: string; purpose: string; channel: string },
-  ) {
-    const phone = String(body.phone || '').trim();
-    const purpose = String(body.purpose || 'register').trim();
-    const storedHash = await this.redis.consumeOtp(phone, purpose);
-    if (!storedHash || sha256Hex(String(body.code || '').trim()) !== storedHash) {
+  async verifyOtp(@Body() body: OtpVerifyDto, @Req() req: Request) {
+    const phone = body.phone.trim();
+    const clientIp = normalizeClientIp(req.ip);
+    const allowed = await this.redis.checkRateLimit(`otp_verify:${clientIp}:${phone}`, 6, 300);
+    if (!allowed) {
+      throw new HttpException('تجاوزت عدد محاولات التحقق. انتظر عدة دقائق.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const storedHash = await this.redis.consumeOtp(phone, body.purpose);
+    if (!storedHash || sha256Hex(body.code.trim()) !== storedHash) {
       throw new UnauthorizedException('رمز التحقق غير صحيح أو منتهي الصلاحية.');
     }
     const userRes = await this.db.query<{ id: string; student_code: string; full_name: string }>(
@@ -138,21 +166,10 @@ export class SanadApiController {
   }
 
   @Post('auth/login')
-  async login(
-    @Body()
-    body: {
-      phone: string;
-      password: string;
-      devicePublicKey: string;
-      androidIdHash: string;
-      deviceModel: string;
-      osVersion: string;
-      widevineLevel: string;
-    },
-    @Req() req: Request,
-  ) {
-    const phone = String(body.phone || '').trim();
-    const allowed = await this.redis.checkRateLimit(`login:${phone}`, 8, 300);
+  async login(@Body() body: StudentLoginDto, @Req() req: Request) {
+    const phone = body.phone.trim();
+    const clientIp = normalizeClientIp(req.ip);
+    const allowed = await this.redis.checkRateLimit(`login:${clientIp}:${phone}`, 8, 300);
     if (!allowed) {
       throw new HttpException('تم إيقاف المحاولات مؤقتًا للحماية.', HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -169,20 +186,24 @@ export class SanadApiController {
       [phone],
     );
     const user = userRes.rows[0];
-    if (!user || user.status !== 'active' || !verifyPassword(String(body.password || ''), user.password_hash)) {
+    if (!user || user.status !== 'active' || !verifyPassword(body.password, user.password_hash)) {
       throw new UnauthorizedException('بيانات الدخول غير صحيحة أو الحساب موقوف.');
     }
 
-    const androidIdHash = String(body.androidIdHash || '').trim().padEnd(64, '0').slice(0, 64);
-    const deviceRes = await this.db.withTransaction(async (client) => {
-      const existing = await client.query<{ id: string; is_exception_allowed: boolean; revoked_at: string | null }>(
-        `SELECT id, is_exception_allowed, revoked_at FROM devices WHERE user_id = $1 AND android_id_hash = $2 LIMIT 1`,
-        [user.id, androidIdHash],
+    // Store normalized 64-char SHA-256 hex digest of the device identifier
+    const normalizedHash = /^[0-9a-f]{64}$/i.test(body.androidIdHash.trim())
+      ? body.androidIdHash.trim().toLowerCase()
+      : sha256Hex(body.androidIdHash.trim());
+
+    const deviceId = await this.db.withTransaction(async (client) => {
+      const existing = await client.query<{ id: string; revoked_at: string | null }>(
+        `SELECT id, revoked_at FROM devices WHERE user_id = $1 AND android_id_hash = $2 LIMIT 1 FOR UPDATE`,
+        [user.id, normalizedHash],
       );
       if (existing.rows[0] && !existing.rows[0].revoked_at) {
         await client.query(
           `UPDATE devices SET last_seen_at = NOW(), last_ip = $1::inet, widevine_level = $2 WHERE id = $3`,
-          [req.ip || '127.0.0.1', body.widevineLevel || 'unknown', existing.rows[0].id],
+          [clientIp, String(body.widevineLevel || 'unknown').slice(0, 16), existing.rows[0].id],
         );
         return existing.rows[0].id;
       }
@@ -204,28 +225,28 @@ export class SanadApiController {
         `INSERT INTO devices (user_id, public_key_pem, android_id_hash, model, os_version, app_version, widevine_level, last_ip)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::inet)
          ON CONFLICT (user_id, android_id_hash) DO UPDATE
-           SET public_key_pem = EXCLUDED.public_key_pem, revoked_at = NULL, last_seen_at = NOW()
+           SET public_key_pem = EXCLUDED.public_key_pem, revoked_at = NULL, last_seen_at = NOW(), last_ip = EXCLUDED.last_ip
          RETURNING id`,
         [
           user.id,
           body.devicePublicKey || '',
-          androidIdHash,
+          normalizedHash,
           String(body.deviceModel || 'Android').slice(0, 120),
           String(body.osVersion || 'Android').slice(0, 40),
           String(req.headers['x-app-version'] || '1.0').slice(0, 30),
           String(body.widevineLevel || 'unknown').slice(0, 16),
-          req.ip || '127.0.0.1',
+          clientIp,
         ],
       );
       return inserted.rows[0].id;
     });
 
-    const accessToken = signJwt({ sub: user.id, role: user.role, deviceId: deviceRes }, 900, 'access');
-    const refreshToken = signJwt({ sub: user.id, role: user.role, deviceId: deviceRes }, 60 * 60 * 24 * 30, 'refresh');
+    const accessToken = signJwt({ sub: user.id, role: user.role, deviceId }, 900, 'access');
+    const refreshToken = signJwt({ sub: user.id, role: user.role, deviceId }, 60 * 60 * 24 * 30, 'refresh');
     await this.db.query(
       `INSERT INTO sessions (user_id, device_id, refresh_token_hash, expires_at)
        VALUES ($1, $2, $3, NOW() + INTERVAL '30 days')`,
-      [user.id, deviceRes, sha256Hex(refreshToken)],
+      [user.id, deviceId, sha256Hex(refreshToken)],
     );
 
     return {
@@ -239,50 +260,89 @@ export class SanadApiController {
   }
 
   @Post('auth/refresh')
-  async refreshToken(@Body() body: { refreshToken: string; deviceChallengeSignature: string }) {
-    const payload = verifyJwt(String(body.refreshToken || ''), 'refresh');
+  async refreshToken(@Body() body: RefreshTokenDto, @Req() req: Request) {
+    const clientIp = normalizeClientIp(req.ip);
+    const allowed = await this.redis.checkRateLimit(`refresh:${clientIp}`, 20, 60);
+    if (!allowed) {
+      throw new HttpException('محاولات تحديث كثيرة.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const payload = verifyJwt(body.refreshToken, 'refresh');
     if (!payload || !payload.deviceId) {
       throw new UnauthorizedException('رمز التحديث غير صالح.');
     }
+
     const hash = sha256Hex(body.refreshToken);
-    const sessionRes = await this.db.query<{ id: string; user_id: string; device_id: string; public_key_pem: string }>(
-      `SELECT s.id, s.user_id, s.device_id, d.public_key_pem
-       FROM sessions s
-       JOIN devices d ON d.id = s.device_id
-       WHERE s.refresh_token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW() AND d.revoked_at IS NULL
-       LIMIT 1`,
-      [hash],
-    );
-    const session = sessionRes.rows[0];
-    if (!session) throw new UnauthorizedException('تم إلغاء هذه الجلسة.');
+    return this.db.withTransaction(async (client) => {
+      const sessionRes = await client.query<{
+        id: string;
+        user_id: string;
+        device_id: string;
+        public_key_pem: string;
+      }>(
+        `SELECT s.id, s.user_id, s.device_id, d.public_key_pem
+         FROM sessions s
+         JOIN devices d ON d.id = s.device_id
+         WHERE s.refresh_token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW() AND d.revoked_at IS NULL
+         LIMIT 1 FOR UPDATE OF s`,
+        [hash],
+      );
+      const session = sessionRes.rows[0];
+      if (!session) throw new UnauthorizedException('تم إلغاء هذه الجلسة.');
 
-    if (session.public_key_pem.includes('BEGIN PUBLIC KEY')) {
-      const ok = verifyDeviceEcdsaSignature(session.public_key_pem, 'POST:/v1/auth/refresh', body.deviceChallengeSignature || '');
-      if (!ok) throw new UnauthorizedException('توقيع الجهاز غير مطابق.');
+      if (session.public_key_pem.includes('BEGIN PUBLIC KEY')) {
+        const ok = verifyDeviceEcdsaSignature(
+          session.public_key_pem,
+          'POST:/v1/auth/refresh',
+          body.deviceChallengeSignature || '',
+        );
+        if (!ok) throw new UnauthorizedException('توقيع الجهاز غير مطابق.');
+      }
+
+      const userRes = await client.query<{ student_code: string; full_name: string; role: TokenPayload['role'] }>(
+        `SELECT student_code, full_name, role FROM users WHERE id = $1 AND status = 'active' LIMIT 1`,
+        [session.user_id],
+      );
+      const user = userRes.rows[0];
+      if (!user) throw new UnauthorizedException('الحساب غير نشط.');
+
+      const newAccess = signJwt({ sub: session.user_id, role: user.role, deviceId: session.device_id }, 900, 'access');
+      const newRefresh = signJwt(
+        { sub: session.user_id, role: user.role, deviceId: session.device_id },
+        60 * 60 * 24 * 30,
+        'refresh',
+      );
+      await client.query(
+        `UPDATE sessions SET refresh_token_hash = $1, expires_at = NOW() + INTERVAL '30 days' WHERE id = $2`,
+        [sha256Hex(newRefresh), session.id],
+      );
+
+      return {
+        accessToken: newAccess,
+        refreshToken: newRefresh,
+        expiresInSeconds: 900,
+        studentId: session.user_id,
+        studentCode: user.student_code,
+        fullName: user.full_name,
+      };
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('auth/logout')
+  async logout(@CurrentUser() user: TokenPayload) {
+    if (user.deviceId) {
+      await this.db.query(
+        `UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL`,
+        [user.sub, user.deviceId],
+      );
+    } else {
+      await this.db.query(`UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, [
+        user.sub,
+      ]);
     }
-
-    const userRes = await this.db.query<{ student_code: string; full_name: string; role: TokenPayload['role'] }>(
-      `SELECT student_code, full_name, role FROM users WHERE id = $1 AND status = 'active' LIMIT 1`,
-      [session.user_id],
-    );
-    const user = userRes.rows[0];
-    if (!user) throw new UnauthorizedException('الحساب غير نشط.');
-
-    const newAccess = signJwt({ sub: session.user_id, role: user.role, deviceId: session.device_id }, 900, 'access');
-    const newRefresh = signJwt({ sub: session.user_id, role: user.role, deviceId: session.device_id }, 60 * 60 * 24 * 30, 'refresh');
-    await this.db.query(
-      `UPDATE sessions SET refresh_token_hash = $1, expires_at = NOW() + INTERVAL '30 days' WHERE id = $2`,
-      [sha256Hex(newRefresh), session.id],
-    );
-
-    return {
-      accessToken: newAccess,
-      refreshToken: newRefresh,
-      expiresInSeconds: 900,
-      studentId: session.user_id,
-      studentCode: user.student_code,
-      fullName: user.full_name,
-    };
+    await this.redis.revokeUserPlaybackLock(user.sub);
+    return { ok: true, messageAr: 'تم تسجيل الخروج وإلغاء الجلسة بنجاح.' };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -293,6 +353,7 @@ export class SanadApiController {
       await client.query(`UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1`, [user.sub]);
       await client.query(`UPDATE devices SET revoked_at = NOW() WHERE user_id = $1`, [user.sub]);
     });
+    await this.redis.revokeUserPlaybackLock(user.sub);
     return { ok: true, messageAr: 'تم حذف الحساب وإيقاف جميع الجلسات بنجاح.' };
   }
 
@@ -311,7 +372,7 @@ export class SanadApiController {
 
   @UseGuards(JwtAuthGuard)
   @Post('devices/request-change')
-  async requestDeviceChange(@CurrentUser() user: TokenPayload, @Body() body: { deviceId: string; reason: string }) {
+  async requestDeviceChange(@CurrentUser() user: TokenPayload, @Body() body: DeviceChangeRequestDto) {
     const cooldownDays = Number(process.env.DEVICE_CHANGE_COOLDOWN_DAYS || 60);
     const recent = await this.db.query(
       `SELECT id FROM device_change_requests
@@ -321,9 +382,18 @@ export class SanadApiController {
     if (recent.rows.length > 0) {
       throw new ForbiddenException(`يُسمح بطلب تغيير الجهاز مرة واحدة كل ${cooldownDays} يومًا.`);
     }
+    if (body.deviceId) {
+      const ownsDevice = await this.db.query(
+        `SELECT id FROM devices WHERE id = $1 AND user_id = $2 LIMIT 1`,
+        [body.deviceId, user.sub],
+      );
+      if (ownsDevice.rows.length === 0) {
+        throw new ForbiddenException('الجهاز المحدد غير تابع لهذا الحساب.');
+      }
+    }
     await this.db.query(
       `INSERT INTO device_change_requests (user_id, old_device_id, reason) VALUES ($1, $2, $3)`,
-      [user.sub, body.deviceId || null, String(body.reason || '').slice(0, 500)],
+      [user.sub, body.deviceId || null, body.reason.trim().slice(0, 500)],
     );
     return { ok: true, messageAr: 'تم تسجيل طلب تغيير الجهاز وسيتم مراجعته من الدعم.' };
   }
@@ -342,7 +412,15 @@ export class SanadApiController {
                 JOIN plan_courses pc ON pc.plan_id = s.plan_id
                 WHERE s.user_id = $1 AND pc.course_id = c.id AND s.status = 'active' AND s.ends_at > NOW()
               ) AS "isUnlocked",
-              0 AS "progressPercent"
+              COALESCE((
+                SELECT ROUND(
+                  (COUNT(*) FILTER (WHERE lp.completed_at IS NOT NULL)::numeric * 100) /
+                  NULLIF(COUNT(l.id), 0)
+                )::int
+                FROM lessons l
+                LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id AND lp.user_id = $1
+                WHERE l.course_id = c.id AND l.status = 'published'
+              ), 0) AS "progressPercent"
        FROM courses c
        LEFT JOIN grades g ON g.id = c.grade_id
        WHERE c.status = 'published'
@@ -355,12 +433,34 @@ export class SanadApiController {
   @UseGuards(JwtAuthGuard)
   @Get('books/:bookId/signed-url')
   async getSignedBookUrl(@CurrentUser() user: TokenPayload, @Param('bookId') bookId: string) {
-    const fileRes = await this.db.query<{ storage_key: string; course_id: string }>(
-      `SELECT storage_key, course_id FROM files WHERE id = $1 LIMIT 1`,
+    if (!isUuid(bookId)) throw new BadRequestException('معرّف الملخص غير صالح.');
+    const fileRes = await this.db.query<{
+      storage_key: string;
+      course_id: string;
+      is_free_preview: boolean;
+    }>(
+      `SELECT f.storage_key, f.course_id, COALESCE(l.is_free_preview, FALSE) AS is_free_preview
+       FROM files f
+       LEFT JOIN lessons l ON l.id = f.lesson_id
+       WHERE f.id = $1 LIMIT 1`,
       [bookId],
     );
     const file = fileRes.rows[0];
     if (!file) throw new NotFoundException('الملخص غير موجود.');
+
+    // Enforce course subscription entitlement before issuing signed download/read URL
+    if (!file.is_free_preview) {
+      const subCheck = await this.db.query(
+        `SELECT 1 FROM subscriptions s
+         JOIN plan_courses pc ON pc.plan_id = s.plan_id
+         WHERE s.user_id = $1 AND pc.course_id = $2 AND s.status = 'active' AND s.ends_at > NOW()
+         LIMIT 1`,
+        [user.sub, file.course_id],
+      );
+      if (subCheck.rows.length === 0) {
+        throw new ForbiddenException('يلزم اشتراك ساري في هذا الكورس لعرض الملخص.');
+      }
+    }
 
     const studentRes = await this.db.query<{ full_name: string; student_code: string }>(
       `SELECT full_name, student_code FROM users WHERE id = $1`,
@@ -368,7 +468,7 @@ export class SanadApiController {
     );
     const student = studentRes.rows[0];
     return {
-      signedUrl: `https://${process.env.STORAGE_ENDPOINT || 'storage.sanad-edu.example'}/${encodeURIComponent(file.storage_key)}`,
+      signedUrl: generateSignedStorageUrl(file.storage_key, 180),
       expiresInSeconds: 180,
       watermarkText: `${student?.full_name || 'طالب'} · ${student?.student_code || 'SND'}`,
     };
@@ -380,8 +480,10 @@ export class SanadApiController {
   async issuePlaybackToken(
     @CurrentUser() user: TokenPayload,
     @Param('lessonId') lessonId: string,
-    @Body() body: { deviceSignature: string; widevineLevel: string },
+    @Body() _body: PlaybackTokenDto,
   ) {
+    if (!isUuid(lessonId)) throw new BadRequestException('معرّف الدرس غير صالح.');
+
     const lessonRes = await this.db.query<{
       id: string;
       course_id: string;
@@ -440,22 +542,47 @@ export class SanadApiController {
 
   @UseGuards(JwtAuthGuard)
   @Post('playback/heartbeat')
-  async playbackHeartbeat(
-    @CurrentUser() user: TokenPayload,
-    @Body() body: { sessionToken: string; lessonId: string; positionSeconds: number; watchedSecondsDelta: number },
-  ) {
-    const validLock = await this.redis.refreshPlaybackLock(user.sub, String(body.sessionToken || ''), 90);
+  async playbackHeartbeat(@CurrentUser() user: TokenPayload, @Body() body: HeartbeatDto) {
+    const validLock = await this.redis.refreshPlaybackLock(user.sub, body.sessionToken, 90);
     if (!validLock) {
       throw new ForbiddenException('تم تشغيل الفيديو من جلسة أخرى. أعد فتح الدرس للمتابعة.');
     }
 
-    const videoRes = await this.db.query<{ duration_seconds: number }>(
-      `SELECT duration_seconds FROM videos WHERE lesson_id = $1 LIMIT 1`,
+    const videoRes = await this.db.query<{
+      duration_seconds: number;
+      course_id: string;
+      is_free_preview: boolean;
+    }>(
+      `SELECT v.duration_seconds, l.course_id, l.is_free_preview
+       FROM lessons l
+       JOIN videos v ON v.lesson_id = l.id
+       WHERE l.id = $1 AND l.status = 'published' LIMIT 1`,
       [body.lessonId],
     );
-    const duration = Math.max(1, videoRes.rows[0]?.duration_seconds || 1);
-    const safeDelta = Math.max(0, Math.min(60, Number(body.watchedSecondsDelta) || 0));
-    const safePos = Math.max(0, Math.min(duration, Number(body.positionSeconds) || 0));
+    const video = videoRes.rows[0];
+    if (!video) throw new NotFoundException('الدرس غير متاح.');
+
+    if (!video.is_free_preview) {
+      const subCheck = await this.db.query(
+        `SELECT 1 FROM subscriptions s
+         JOIN plan_courses pc ON pc.plan_id = s.plan_id
+         WHERE s.user_id = $1 AND pc.course_id = $2 AND s.status = 'active' AND s.ends_at > NOW()
+         LIMIT 1`,
+        [user.sub, video.course_id],
+      );
+      if (subCheck.rows.length === 0) {
+        throw new ForbiddenException('انتهى اشتراكك لهذا الكورس.');
+      }
+    }
+
+    const duration = Math.max(1, video.duration_seconds || 1);
+    const boundedDelta = await this.redis.clampWatchedDeltaByElapsedTime(
+      user.sub,
+      body.lessonId,
+      body.sessionToken,
+      body.watchedSecondsDelta,
+    );
+    const safePos = Math.max(0, Math.min(duration, body.positionSeconds));
 
     const upserted = await this.db.query<{ watched_seconds: number; completed_at: string | null }>(
       `INSERT INTO lesson_progress (user_id, lesson_id, last_position_seconds, watched_seconds, completed_at, updated_at)
@@ -469,7 +596,7 @@ export class SanadApiController {
          ),
          updated_at = NOW()
        RETURNING watched_seconds, completed_at`,
-      [user.sub, body.lessonId, safePos, safeDelta, duration],
+      [user.sub, body.lessonId, safePos, boundedDelta, duration],
     );
 
     const row = upserted.rows[0];
@@ -483,7 +610,7 @@ export class SanadApiController {
 
   @UseGuards(JwtAuthGuard)
   @Post('playback/release')
-  async releasePlaybackLock(@CurrentUser() user: TokenPayload, @Body() body: { sessionToken?: string }) {
+  async releasePlaybackLock(@CurrentUser() user: TokenPayload, @Body() body: ReleasePlaybackDto) {
     if (body.sessionToken) {
       await this.redis.releasePlaybackLock(user.sub, body.sessionToken);
     }
@@ -496,15 +623,15 @@ export class SanadApiController {
   async submitFeedback(
     @CurrentUser() user: TokenPayload,
     @Param('lessonId') lessonId: string,
-    @Body() body: { understanding: 'understood' | 'partial' | 'not_understood'; note?: string; rating: number },
+    @Body() body: LessonFeedbackDto,
   ) {
-    const rating = Math.max(1, Math.min(5, Number(body.rating) || 5));
+    if (!isUuid(lessonId)) throw new BadRequestException('معرّف الدرس غير صالح.');
     await this.db.query(
       `INSERT INTO lesson_feedback (user_id, lesson_id, understanding, note, rating, updated_at)
        VALUES ($1, $2, $3::understanding_level, $4, $5, NOW())
        ON CONFLICT (user_id, lesson_id) DO UPDATE
          SET understanding = EXCLUDED.understanding, note = EXCLUDED.note, rating = EXCLUDED.rating, updated_at = NOW()`,
-      [user.sub, lessonId, body.understanding, String(body.note || '').slice(0, 600), rating],
+      [user.sub, lessonId, body.understanding, String(body.note || '').slice(0, 600), body.rating],
     );
     return { ok: true, messageAr: 'تم حفظ تقييمك ومدى فهمك للدرس.' };
   }
@@ -514,9 +641,14 @@ export class SanadApiController {
   async postComment(
     @CurrentUser() user: TokenPayload,
     @Param('lessonId') lessonId: string,
-    @Body() body: { content: string },
+    @Body() body: LessonCommentDto,
   ) {
-    const content = String(body.content || '').trim().slice(0, 800);
+    if (!isUuid(lessonId)) throw new BadRequestException('معرّف الدرس غير صالح.');
+    const allowed = await this.redis.checkRateLimit(`comment:${user.sub}`, 6, 60);
+    if (!allowed) {
+      throw new HttpException('تجاوزت حد التعليقات المؤقت.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const content = body.content.trim().slice(0, 800);
     if (!content) throw new BadRequestException('اكتب تعليقًا قبل الإرسال.');
     await this.db.query(
       `INSERT INTO lesson_comments (lesson_id, user_id, content, status) VALUES ($1, $2, $3, 'pending_moderation')`,
@@ -530,22 +662,23 @@ export class SanadApiController {
   async reportIssue(
     @CurrentUser() user: TokenPayload,
     @Param('lessonId') lessonId: string,
-    @Body() body: { category: string; details: string },
+    @Body() body: LessonReportDto,
   ) {
+    if (!isUuid(lessonId)) throw new BadRequestException('معرّف الدرس غير صالح.');
     await this.db.query(
       `INSERT INTO lesson_reports (lesson_id, user_id, category, details) VALUES ($1, $2, $3, $4)`,
-      [lessonId, user.sub, String(body.category || 'عام').slice(0, 100), String(body.details || '').slice(0, 1000)],
+      [lessonId, user.sub, body.category.trim().slice(0, 100), body.details.trim().slice(0, 1000)],
     );
     return { ok: true, messageAr: 'تم استلام البلاغ وسيراجعه الدعم الفني.' };
   }
 
-  // --- Subscriptions & Atomic Prepaid Code Redemption ---
+  // --- Subscriptions & Atomic Idempotent Code Redemption ---
   @UseGuards(JwtAuthGuard)
   @Get('subscriptions/me')
   async getMySubscription(@CurrentUser() user: TokenPayload) {
     const res = await this.db.query(
       `SELECT s.id, p.name AS "planName",
-              STRING_AGG(c.title, '، ') AS "coveredCoursesSummary",
+              COALESCE(STRING_AGG(c.title, '، '), '') AS "coveredCoursesSummary",
               s.starts_at AS "startsAtUtc", s.ends_at AS "endsAtUtc",
               GREATEST(0, CEIL(EXTRACT(EPOCH FROM (s.ends_at - NOW())) / 86400))::int AS "daysRemaining",
               s.status
@@ -564,14 +697,30 @@ export class SanadApiController {
 
   @UseGuards(JwtAuthGuard)
   @Post('subscriptions/redeem-code')
-  async redeemCode(@CurrentUser() user: TokenPayload, @Body() body: { code: string }) {
+  async redeemCode(
+    @CurrentUser() user: TokenPayload,
+    @Body() body: RedeemCodeDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
     const allowed = await this.redis.checkRateLimit(`redeem:${user.sub}`, 5, 60);
     if (!allowed) {
       throw new HttpException('تجاوزت عدد المحاولات المسموحة. انتظر دقيقة.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    const codeHash = hashActivationCode(String(body.code || ''));
+    const cleanIdempKey = idempotencyKey?.trim().slice(0, 128) || '';
+    const codeHash = hashActivationCode(body.code);
     return this.db.withTransaction(async (client) => {
+      if (cleanIdempKey) {
+        const cached = await client.query<{ response_json: unknown }>(
+          `SELECT response_json FROM idempotency_keys
+           WHERE idempotency_key = $1 AND user_id = $2 AND scope = 'redeem_code' LIMIT 1`,
+          [cleanIdempKey, user.sub],
+        );
+        if (cached.rows[0]) {
+          return cached.rows[0].response_json;
+        }
+      }
+
       const codeRes = await client.query<{
         id: string;
         plan_id: string;
@@ -605,7 +754,10 @@ export class SanadApiController {
         };
       }
 
-      await client.query(`UPDATE activation_codes SET redeemed_by = $1, redeemed_at = NOW() WHERE id = $2`, [user.sub, row.id]);
+      await client.query(`UPDATE activation_codes SET redeemed_by = $1, redeemed_at = NOW() WHERE id = $2`, [
+        user.sub,
+        row.id,
+      ]);
       const subRes = await client.query<{ id: string; ends_at: string }>(
         `INSERT INTO subscriptions (user_id, plan_id, starts_at, ends_at, status)
          VALUES ($1, $2, NOW(), NOW() + ($3 || ' days')::interval, 'active')
@@ -617,17 +769,28 @@ export class SanadApiController {
          VALUES ($1, $2, $3, 'activation_code', $4, 'confirmed')`,
         [subRes.rows[0].id, user.sub, row.price_piasters, row.id],
       );
-      return {
+
+      const response = {
         success: true,
         planName: row.plan_name,
         addedDays: row.duration_days,
         endsAtUtc: subRes.rows[0].ends_at,
         messageAr: `تم تفعيل «${row.plan_name}» وإضافة ${row.duration_days} يومًا بنجاح.`,
       };
+
+      if (cleanIdempKey) {
+        await client.query(
+          `INSERT INTO idempotency_keys (idempotency_key, user_id, scope, response_json)
+           VALUES ($1, $2, 'redeem_code', $3::jsonb)
+           ON CONFLICT (idempotency_key, user_id, scope) DO NOTHING`,
+          [cleanIdempKey, user.sub, JSON.stringify(response)],
+        );
+      }
+      return response;
     });
   }
 
-  // --- Exams (Server-enforced timer & grading) ---
+  // --- Exams (Server-enforced attempt start, timer & grading) ---
   @UseGuards(JwtAuthGuard)
   @Get('exams')
   async getExams(@CurrentUser() user: TokenPayload) {
@@ -644,18 +807,103 @@ export class SanadApiController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('exams/:examId/start')
+  async startExamAttempt(@CurrentUser() user: TokenPayload, @Param('examId') examId: string) {
+    if (!isUuid(examId)) throw new BadRequestException('معرّف الامتحان غير صالح.');
+    return this.db.withTransaction(async (client) => {
+      const examRes = await client.query<{
+        id: string;
+        course_id: string;
+        title: string;
+        duration_minutes: number;
+        attempts_allowed: number;
+      }>(
+        `SELECT id, course_id, title, duration_minutes, attempts_allowed
+         FROM exams WHERE id = $1 AND status = 'published' LIMIT 1 FOR UPDATE`,
+        [examId],
+      );
+      const exam = examRes.rows[0];
+      if (!exam) throw new NotFoundException('الامتحان غير متاح.');
+
+      const subCheck = await client.query(
+        `SELECT 1 FROM subscriptions s
+         JOIN plan_courses pc ON pc.plan_id = s.plan_id
+         WHERE s.user_id = $1 AND pc.course_id = $2 AND s.status = 'active' AND s.ends_at > NOW()
+         LIMIT 1`,
+        [user.sub, exam.course_id],
+      );
+      if (subCheck.rows.length === 0) {
+        throw new ForbiddenException('يلزم اشتراك ساري لخوض هذا الامتحان.');
+      }
+
+      const usedRes = await client.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM exam_attempts WHERE exam_id = $1 AND user_id = $2`,
+        [exam.id, user.sub],
+      );
+      if (Number(usedRes.rows[0].cnt) >= exam.attempts_allowed) {
+        throw new ForbiddenException('استنفدت جميع المحاولات المسموحة لهذا الامتحان.');
+      }
+
+      const qRes = await client.query<{
+        id: string;
+        position: number;
+        type: string;
+        points: number;
+        body: { prompt: string; options: string[]; correctIndex: number; explanation?: string };
+      }>(
+        `SELECT id, position, type, points, body FROM exam_questions WHERE exam_id = $1 ORDER BY position ASC`,
+        [exam.id],
+      );
+      if (qRes.rows.length === 0) {
+        throw new BadRequestException('لا توجد أسئلة مضافة لهذا الامتحان بعد.');
+      }
+
+      const attemptRes = await client.query<{ id: string; expires_at: string }>(
+        `INSERT INTO exam_attempts (exam_id, user_id, expires_at, questions_snapshot)
+         VALUES ($1, $2, NOW() + ($3 || ' minutes')::interval, $4::jsonb)
+         RETURNING id, expires_at`,
+        [exam.id, user.sub, exam.duration_minutes, JSON.stringify(qRes.rows)],
+      );
+
+      // Never return correctIndex or explanation before the student submits!
+      const publicQuestions = qRes.rows.map((q) => ({
+        id: q.id,
+        position: q.position,
+        type: q.type,
+        points: q.points,
+        prompt: q.body.prompt,
+        options: q.body.options,
+      }));
+
+      return {
+        attemptId: attemptRes.rows[0].id,
+        examTitle: exam.title,
+        expiresAtUtc: attemptRes.rows[0].expires_at,
+        questions: publicQuestions,
+      };
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Put('attempts/:attemptId/answers')
   async autosaveExamAnswers(
     @CurrentUser() user: TokenPayload,
     @Param('attemptId') attemptId: string,
-    @Body() body: { answers: Record<string, number> },
+    @Body() body: ExamAutosaveDto,
   ) {
+    if (!isUuid(attemptId)) throw new BadRequestException('معرّف المحاولة غير صالح.');
+    const sanitizedAnswers: Record<string, number> = {};
+    for (const [qId, opt] of Object.entries(body.answers || {})) {
+      if (isUuid(qId) && typeof opt === 'number' && Number.isInteger(opt) && opt >= 0 && opt <= 10) {
+        sanitizedAnswers[qId] = opt;
+      }
+    }
     const updated = await this.db.query(
       `UPDATE exam_attempts
        SET answers_json = $1::jsonb
        WHERE id = $2 AND user_id = $3 AND submitted_at IS NULL AND expires_at > NOW()
        RETURNING id`,
-      [JSON.stringify(body.answers || {}), attemptId, user.sub],
+      [JSON.stringify(sanitizedAnswers), attemptId, user.sub],
     );
     if (updated.rows.length === 0) {
       throw new ForbiddenException('انتهى وقت الاختبار أو تم تسليمه مسبقًا.');
@@ -666,6 +914,7 @@ export class SanadApiController {
   @UseGuards(JwtAuthGuard)
   @Post('attempts/:attemptId/submit')
   async submitExamAttempt(@CurrentUser() user: TokenPayload, @Param('attemptId') attemptId: string) {
+    if (!isUuid(attemptId)) throw new BadRequestException('معرّف المحاولة غير صالح.');
     return this.db.withTransaction(async (client) => {
       const attRes = await client.query<{
         id: string;

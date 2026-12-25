@@ -1,0 +1,32 @@
+PROPRIETARY COMMERCIAL SOFTWARE LICENSE
+Copyright (c) 2026 SANAD | سَنَد Educational Platform. All Rights Reserved.
+
+1. Ownership & Intellectual Property
+This software, including all source code, architecture, database schemas, user
+interface designs, Arabic copy, brand identity ("سَنَد | SANAD", "سندك في طريقك
+للجامعة."), illustrations, and documentation (collectively, the "Software"), is
+the exclusive proprietary intellectual property of the SANAD | سَنَد project owner.
+
+2. Restrictions
+Without prior written permission from the copyright holder, you may NOT:
+  - Copy, reproduce, or distribute the Software or any substantial portion of it.
+  - Modify, adapt, translate, reverse engineer, or create derivative works.
+  - Sublicense, rent, lease, sell, or commercially redistribute the Software.
+  - Remove or obscure any copyright, trademark, or proprietary notice.
+
+3. Permitted Use
+Authorized team members and licensed operators may access, build, deploy, and
+maintain the Software solely for the operation of the official SANAD | سَنَد
+educational platform under written agreement with the copyright holder.
+
+4. Third-Party Open-Source Components
+This project integrates third-party open-source libraries (including Kotlin,
+Jetpack Compose, AndroidX, Retrofit, Moshi, OkHttp, Room, Coil, NestJS, Express,
+pg, ioredis, React, Vite, and Ant Design). Each third-party component remains
+licensed under its own respective license (Apache 2.0, MIT, or BSD). No rights
+to those components are claimed under this proprietary license.
+
+5. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NONINFRINGEMENT.

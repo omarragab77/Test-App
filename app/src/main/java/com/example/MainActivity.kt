@@ -1,7 +1,9 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -117,6 +119,10 @@ private fun SanadAppRoot(viewModel: SanadViewModel) {
         val msg = uiState.snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.consumeMessage()
+    }
+
+    BackHandler(enabled = backStack.size > 1) {
+        viewModel.navigateBack()
     }
 
     if (uiState.isLoading) {

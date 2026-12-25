@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 
@@ -11,6 +12,11 @@ export class DatabaseService implements OnModuleDestroy {
       max: Number(process.env.PG_POOL_MAX || 25),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 8_000,
+      statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS || 10_000),
+    });
+
+    this.pool.on('error', (err) => {
+      console.error('[SANAD][DB] Unexpected pool client error:', err.message);
     });
   }
 
@@ -33,6 +39,15 @@ export class DatabaseService implements OnModuleDestroy {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  async ping(): Promise<boolean> {
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
     }
   }
 

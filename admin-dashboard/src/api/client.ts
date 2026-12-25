@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 export type AdminRole = 'teacher' | 'content_admin' | 'support_admin' | 'finance_admin';
 
 export interface AdminUser {
@@ -69,6 +70,28 @@ export interface DeviceChangeRequest {
   phone: string;
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface AdminDeviceRow {
+  id: string;
+  userId: string;
+  studentName: string;
+  model: string;
+  osVersion: string;
+  widevineLevel: string;
+  isExceptionAllowed: boolean;
+  lastSeenAt: string;
+  revokedAt: string | null;
+}
+
+export interface ActivationBatchRow {
+  id: string;
+  label: string;
+  planName: string;
+  quantity: number;
+  redeemedCount: number;
+  revokedAt: string | null;
   createdAt: string;
 }
 
@@ -282,9 +305,17 @@ export const adminApi = {
     });
   },
 
-  listStudents(q = ''): Promise<AdminStudent[]> {
-    const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
-    return request<AdminStudent[]>(`/admin/students${query}`);
+  listStudents(q = '', page = 1, limit = 50): Promise<AdminStudent[]> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set('q', q.trim());
+    params.set('page', String(page));
+    params.set('limit', String(limit));
+    return request<AdminStudent[]>(`/admin/students?${params.toString()}`);
+  },
+
+  listDevices(userId?: string): Promise<AdminDeviceRow[]> {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    return request<AdminDeviceRow[]>(`/admin/devices${query}`);
   },
 
   setStudentStatus(id: string, status: 'active' | 'suspended'): Promise<{ ok: boolean }> {
@@ -320,17 +351,27 @@ export const adminApi = {
     return request<AdminPlan[]>('/admin/plans');
   },
 
-  activateManualSubscription(input: {
-    userId: string;
-    planId: string;
-    durationDays?: number;
-    method?: string;
-    reference?: string;
-  }): Promise<{ ok: boolean; subscriptionId: string }> {
+  activateManualSubscription(
+    input: {
+      userId: string;
+      planId: string;
+      durationDays?: number;
+      method?: string;
+      reference?: string;
+    },
+    idempotencyKey?: string,
+  ): Promise<{ ok: boolean; subscriptionId: string }> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     return request('/admin/subscriptions/manual', {
       method: 'POST',
+      headers,
       body: JSON.stringify(input),
     });
+  },
+
+  listActivationBatches(): Promise<ActivationBatchRow[]> {
+    return request<ActivationBatchRow[]>('/admin/activation-batches');
   },
 
   createActivationBatch(input: {

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example.ui.viewmodel
 
 import android.app.Application
@@ -116,6 +117,7 @@ class SanadViewModel(application: Application) : AndroidViewModel(application) {
     val reviewQuestions: StateFlow<List<ExamQuestionEntity>> = _reviewQuestions.asStateFlow()
 
     private val _ephemeral = MutableStateFlow(EphemeralFlags())
+    private val isSubmittingExam = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private data class EphemeralFlags(
         val isLoading: Boolean = true,
@@ -462,16 +464,21 @@ class SanadViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitActiveExam() {
         val session = _activeExamSession.value ?: return
+        if (!isSubmittingExam.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val attempt = repository.submitExamAttempt(
-                exam = session.exam,
-                questions = session.questions,
-                answers = session.selectedAnswers,
-            )
-            _reviewQuestions.value = session.questions
-            _activeExamSession.value = null
-            _backStack.update { stack ->
-                stack.dropLast(1) + SanadRoute.ExamResult(attempt.id)
+            try {
+                val attempt = repository.submitExamAttempt(
+                    exam = session.exam,
+                    questions = session.questions,
+                    answers = session.selectedAnswers,
+                )
+                _reviewQuestions.value = session.questions
+                _activeExamSession.value = null
+                _backStack.update { stack ->
+                    stack.dropLast(1) + SanadRoute.ExamResult(attempt.id)
+                }
+            } finally {
+                isSubmittingExam.set(false)
             }
         }
     }

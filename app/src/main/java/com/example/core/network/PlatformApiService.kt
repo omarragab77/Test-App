@@ -1,16 +1,18 @@
+// Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
 package com.example.core.network
 
 import com.squareup.moshi.JsonClass
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 
 /**
  * Full REST API v1 contract matching the NestJS Modular Monolith backend
- * (PostgreSQL + Redis + Bunny Stream + Cloudflare R2/Bunny Storage).
+ * (PostgreSQL 16 + Redis 7 + Bunny Stream + Cloudflare R2/Bunny Storage).
  */
 
 // --- Auth & OTP ---
@@ -19,7 +21,7 @@ data class RegisterRequest(
     val fullName: String,
     val phone: String,
     val password: String,
-    val gradeId: String,
+    val gradeId: String? = null,
     val guardianPhone: String? = null,
     val isUnder15: Boolean = false,
     val guardianConsentAccepted: Boolean = false,
@@ -102,7 +104,6 @@ data class SignedBookUrlResponse(
 // --- Video Playback & Single-Stream Lock ---
 @JsonClass(generateAdapter = true)
 data class PlaybackTokenRequest(
-    val lessonId: String,
     val deviceSignature: String,
     val widevineLevel: String,
 )
@@ -189,6 +190,24 @@ data class ExamSummaryDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class PublicExamQuestionDto(
+    val id: String,
+    val position: Int,
+    val type: String,
+    val points: Int,
+    val prompt: String,
+    val options: List<String>,
+)
+
+@JsonClass(generateAdapter = true)
+data class StartExamAttemptResponse(
+    val attemptId: String,
+    val examTitle: String,
+    val expiresAtUtc: String,
+    val questions: List<PublicExamQuestionDto>,
+)
+
+@JsonClass(generateAdapter = true)
 data class ExamAnswersAutosaveRequest(
     val answers: Map<String, Int>,
 )
@@ -235,6 +254,9 @@ interface PlatformApiService {
 
     @POST("auth/refresh")
     suspend fun refreshToken(@Body request: RefreshTokenRequest): AuthTokenResponse
+
+    @POST("auth/logout")
+    suspend fun logout(): SimpleApiMessage
 
     @DELETE("account")
     suspend fun deleteAccount(): SimpleApiMessage
@@ -290,11 +312,17 @@ interface PlatformApiService {
     suspend fun getMySubscription(): SubscriptionDto
 
     @POST("subscriptions/redeem-code")
-    suspend fun redeemActivationCode(@Body request: RedeemCodeRequest): RedeemCodeResponse
+    suspend fun redeemActivationCode(
+        @Body request: RedeemCodeRequest,
+        @Header("Idempotency-Key") idempotencyKey: String? = null
+    ): RedeemCodeResponse
 
-    // Exams (Server-enforced timer & grading)
+    // Exams (Server-enforced attempt start, timer & grading)
     @GET("exams")
     suspend fun getExams(): List<ExamSummaryDto>
+
+    @POST("exams/{examId}/start")
+    suspend fun startExamAttempt(@Path("examId") examId: String): StartExamAttemptResponse
 
     @PUT("attempts/{attemptId}/answers")
     suspend fun autosaveExamAnswers(

@@ -33,6 +33,7 @@ import {
 } from '@ant-design/icons';
 import {
   ActivationBatchResult,
+  ActivationBatchRow,
   adminApi,
   AdminComment,
   AdminCourse,
@@ -47,11 +48,18 @@ import {
 
 const { Title, Text } = Typography;
 
+// Neutralize CSV formula injection (=, +, -, @, tab, CR) before export
+function csvSafeCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 // ---------------- 4. Subscriptions, Plans, Codes & Payments ----------------
 export const SubscriptionsSection: React.FC = () => {
   const { message } = App.useApp();
   const [plans, setPlans] = useState<AdminPlan[]>([]);
   const [payments, setPayments] = useState<AdminPayment[]>([]);
+  const [batches, setBatches] = useState<ActivationBatchRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [batchResult, setBatchResult] = useState<ActivationBatchResult | null>(null);
   const [revokeBatchId, setRevokeBatchId] = useState('');
@@ -63,9 +71,14 @@ export const SubscriptionsSection: React.FC = () => {
   const load = async () => {
     setLoading(true);
     try {
-      const [p, pay] = await Promise.all([adminApi.listPlans(), adminApi.listPayments()]);
+      const [p, pay, b] = await Promise.all([
+        adminApi.listPlans(),
+        adminApi.listPayments(),
+        adminApi.listActivationBatches(),
+      ]);
       setPlans(p);
       setPayments(pay);
+      setBatches(b);
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر تحميل بيانات الاشتراكات.');
     } finally {
@@ -86,7 +99,8 @@ export const SubscriptionsSection: React.FC = () => {
   }) => {
     setManualLoading(true);
     try {
-      await adminApi.activateManualSubscription(values);
+      const idempKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sub-${Date.now()}`;
+      await adminApi.activateManualSubscription(values, idempKey);
       message.success('تم تفعيل الاشتراك وتسجيل الدفعة بنجاح.');
       manualForm.resetFields();
       await load();
@@ -104,6 +118,7 @@ export const SubscriptionsSection: React.FC = () => {
       setBatchResult(res);
       batchForm.resetFields();
       message.success(`تم توليد ${res.quantity} كود تفعيل بنجاح.`);
+      await load();
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر توليد دفعة الأكواد.');
     } finally {
@@ -111,8 +126,8 @@ export const SubscriptionsSection: React.FC = () => {
     }
   };
 
-  const handleRevokeBatch = async () => {
-    const id = revokeBatchId.trim();
+  const handleRevokeBatch = async (idOverride?: string) => {
+    const id = (idOverride ?? revokeBatchId).trim();
     if (!id) {
       message.warning('أدخل معرّف الدفعة (Batch ID).');
       return;
@@ -121,6 +136,7 @@ export const SubscriptionsSection: React.FC = () => {
       await adminApi.revokeActivationBatch(id);
       message.success('تم إلغاء دفعة الأكواد.');
       setRevokeBatchId('');
+      await load();
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'تعذر إلغاء الدفعة.');
     }
@@ -138,7 +154,7 @@ export const SubscriptionsSection: React.FC = () => {
 
   const downloadCsv = () => {
     if (!batchResult) return;
-    const csvRows = ['code', ...batchResult.codes.map((c) => `"${c.replace(/"/g, '""')}"`)];
+    const csvRows = ['code', ...batchResult.codes.map(csvSafeCell)];
     const blob = new Blob([`\uFEFF${csvRows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -290,6 +306,63 @@ export const SubscriptionsSection: React.FC = () => {
                       title: 'الحالة',
                       dataIndex: 'isActive',
                       render: (a: boolean) => <Tag color={a ? 'green' : 'default'}>{a ? 'متاحة' : 'موقوفة'}</Tag>,
+                    },
+                  ]}
+                />
+              ),
+            },
+            {
+              key: 'batches',
+              label: `دفعات الأكواد (${batches.length})`,
+              children: (
+                <Table<ActivationBatchRow>
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={batches}
+                  scroll={{ x: 740 }}
+                  pagination={{ pageSize: 10 }}
+                  columns={[
+                    { title: 'اسم الدفعة', dataIndex: 'label' },
+                    { title: 'الباقة', dataIndex: 'planName' },
+                    {
+                      title: 'الاستخدام',
+                      width: 120,
+                      align: 'center',
+                      render: (_, row) => (
+                        <span className="tabular-num">
+                          {row.redeemedCount} / {row.quantity}
+                        </span>
+                      ),
+                    },
+                    {
+                      title: 'الحالة',
+                      dataIndex: 'revokedAt',
+                      width: 110,
+                      render: (revokedAt: string | null) => (
+                        <Tag color={revokedAt ? 'red' : 'green'}>{revokedAt ? 'ملغاة' : 'نشطة'}</Tag>
+                      ),
+                    },
+                    {
+                      title: 'تاريخ الإنشاء',
+                      dataIndex: 'createdAt',
+                      render: (v: string) => formatDateTime(v),
+                    },
+                    {
+                      title: 'إجراء',
+                      width: 120,
+                      render: (_, row) =>
+                        row.revokedAt ? (
+                          <Text type="secondary">—</Text>
+                        ) : (
+                          <Popconfirm
+                            title="تأكيد إلغاء الأكواد غير المستخدمة في هذه الدفعة؟"
+                            onConfirm={() => void handleRevokeBatch(row.id)}
+                          >
+                            <Button size="small" danger icon={<StopOutlined />}>
+                              إلغاء
+                            </Button>
+                          </Popconfirm>
+                        ),
                     },
                   ]}
                 />

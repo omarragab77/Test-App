@@ -1,7 +1,11 @@
+# Copyright (c) 2026 SANAD | سَنَد Educational Platform. All rights reserved.
+
+# Android / Gradle
 *.iml
 .gradle
 .kotlin
 /local.properties
+local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -10,10 +14,45 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+/app/build
 /captures
 .externalNativeBuild
 .cxx
-local.properties
-.env
-debug.keystore
 .android-preview/
+.build-outputs/
+
+# Node.js / Backend / Dashboard
+node_modules/
+backend/node_modules/
+backend/dist/
+admin-dashboard/node_modules/
+admin-dashboard/dist/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+
+# Secrets, Keys, Keystores & Environment Files (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+admin-dashboard/.env
+admin-dashboard/.env.*
+!admin-dashboard/.env.example
+debug.keystore
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Database Backups & Logs
+backups/
+backend/backups/
+*.dump
+*.dump.sha256
+*.sql.gz
+*.log
+logs/

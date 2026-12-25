@@ -2,6 +2,7 @@
   "name": "sanad-edu-admin-dashboard",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "لوحة تحكم المدرس والمساعدين لمنصة سَنَد | SANAD التعليمية (React + Vite + Ant Design RTL)",
   "scripts": {
