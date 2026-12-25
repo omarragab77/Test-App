@@ -48,20 +48,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ExamEntity
 import com.example.ui.components.CircularProgressRing
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.components.SecurityPillBadge
 import com.example.ui.components.SubjectArtworkBanner
 import com.example.ui.components.formatDurationMinutesLabel
 import com.example.ui.theme.Amber600
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
-import com.example.ui.viewmodel.ManaraViewModel
+import com.example.ui.viewmodel.SanadUiState
+import com.example.ui.viewmodel.SanadViewModel
 
 @Composable
 fun CourseDetailScreen(
     courseId: String,
-    uiState: ManaraUiState,
-    viewModel: ManaraViewModel,
+    uiState: SanadUiState,
+    viewModel: SanadViewModel,
     onBack: () -> Unit,
     onOpenLesson: (String) -> Unit,
     onOpenBook: (String) -> Unit,
@@ -84,7 +84,7 @@ fun CourseDetailScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = course.subject,
                 subtitle = course.teacherName,
                 onBack = onBack,
@@ -99,9 +99,10 @@ fun CourseDetailScreen(
                 item {
                     SubjectArtworkBanner(
                         artworkKey = course.artworkKey,
+                        scrimStrength = 0.85f,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(26.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(20.dp),

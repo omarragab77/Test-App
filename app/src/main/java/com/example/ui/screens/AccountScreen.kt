@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Key
@@ -34,9 +35,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,20 +56,22 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.components.SecurityPillBadge
 import com.example.ui.theme.Crimson600
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
+import com.example.ui.viewmodel.SanadUiState
 
 @Composable
 fun AccountScreen(
-    uiState: ManaraUiState,
+    uiState: SanadUiState,
     onToggleDarkTheme: (Boolean) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onTestHardwareSignature: () -> Unit,
     onRequestDeviceChange: (String) -> Unit,
+    onSaveServerConfig: (String, Boolean) -> Unit,
+    onPingServer: (String) -> Unit,
     onShowForceUpdatePreview: () -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
@@ -75,6 +80,7 @@ fun AccountScreen(
     val device = uiState.devices.firstOrNull { it.isCurrentDevice } ?: uiState.devices.firstOrNull()
     val telemetry = uiState.telemetry
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var serverUrlDraft by remember(uiState.serverBaseUrl) { mutableStateOf(uiState.serverBaseUrl) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -82,7 +88,7 @@ fun AccountScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = "حسابي والأجهزة",
                 subtitle = "إدارة الهوية الرقمية وحماية الجهاز"
             )
@@ -118,7 +124,7 @@ fun AccountScreen(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(user?.fullName ?: "طالب منارة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(user?.fullName ?: "طالب سَنَد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${user?.gradeName ?: ""} · ${user?.groupName ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("الهاتف: ${user?.phone ?: ""} · الكود: ${user?.studentCode ?: ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                                 if (!user?.guardianConsentAcceptedAt.isNullOrBlank()) {
@@ -155,7 +161,11 @@ fun AccountScreen(
                             TelemetryRow("معرّف ANDROID_ID", telemetry?.androidIdMasked ?: "—")
                             TelemetryRow("مستوى Widevine DRM", telemetry?.widevineLevel ?: "—")
                             TelemetryRow("بصمة مفتاح Keystore", telemetry?.keystoreKeyFingerprint ?: "—")
-                            TelemetryRow("منع لقطات الشاشة (FLAG_SECURE)", "مفعّل على جميع الشاشات")
+                            TelemetryRow(
+                                "منع لقطات الشاشة (FLAG_SECURE)",
+                                if (telemetry?.isFlagSecureActive == true) "مفعّل على جميع الشاشات"
+                                else "معطّل مؤقتًا في بيئة المعاينة/المحاكي (مفعّل تلقائيًا على أجهزة الطلاب)"
+                            )
                             TelemetryRow("منع التقاط الصوت الداخلي", "allowAudioPlaybackCapture = false")
                             TelemetryRow(
                                 "رصد تسجيل الشاشة (Android 15+)",
@@ -205,6 +215,104 @@ fun AccountScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // External NestJS + PostgreSQL Backend Connection Card
+                item {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Filled.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text("ربط الخادم الخارجي (API v1)", style = MaterialTheme.typography.titleMedium)
+                                }
+                                SecurityPillBadge(
+                                    text = if (uiState.useRemoteBackend) "خادم خارجي" else "محلي تجريبي",
+                                    tint = if (uiState.useRemoteBackend) Emerald600 else MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            Text(
+                                text = "مجهّز للربط المباشر مع خادم NestJS وPostgreSQL وRedis وBunny Stream عبر واجهة Retrofit/Moshi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = serverUrlDraft,
+                                onValueChange = { serverUrlDraft = it },
+                                label = { Text("رابط الخادم (HTTPS Base URL)") },
+                                placeholder = { Text("https://api.yourdomain.com/v1/") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("server_url_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("تفعيل الاتصال بالخادم الخارجي", style = MaterialTheme.typography.labelLarge)
+                                    Text("عند الإيقاف يعمل التطبيق على البيانات المحلية", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(
+                                    checked = uiState.useRemoteBackend,
+                                    onCheckedChange = { enabled -> onSaveServerConfig(serverUrlDraft, enabled) },
+                                    modifier = Modifier.testTag("remote_backend_switch")
+                                )
+                            }
+                            uiState.serverPingMessage?.let { msg ->
+                                val tint = when (uiState.serverReachable) {
+                                    true -> Emerald600
+                                    false -> Crimson600
+                                    null -> MaterialTheme.colorScheme.primary
+                                }
+                                Surface(
+                                    color = tint.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tint,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onPingServer(serverUrlDraft) },
+                                    enabled = !uiState.isPingingServer,
+                                    modifier = Modifier.weight(1f).testTag("ping_server_button")
+                                ) {
+                                    if (uiState.isPingingServer) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text("فحص الاتصال")
+                                    }
+                                }
+                                Button(
+                                    onClick = { onSaveServerConfig(serverUrlDraft, uiState.useRemoteBackend) },
+                                    modifier = Modifier.weight(1f).testTag("save_server_url_button")
+                                ) {
+                                    Text("حفظ الرابط")
+                                }
                             }
                         }
                     }

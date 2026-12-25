@@ -22,7 +22,7 @@ val IbmPlexArabicFontFamily = FontFamily(
     Font(R.font.ibm_plex_sans_arabic, FontWeight.Bold),
 )
 
-val ManaraTypography = Typography(
+val SanadTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,

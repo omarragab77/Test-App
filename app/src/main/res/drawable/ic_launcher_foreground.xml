@@ -1,30 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Open book base -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,67 L31,59 C29,58.3 28,60 28,62 L28,72 C28,73.5 29,74.8 30.5,75.3 L54,83 L77.5,75.3 C79,74.8 80,73.5 80,72 L80,62 C80,60 79,58.3 77,59 Z" />
-    <!-- Lighthouse tower -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M45,58 L48,37 L60,37 L63,58 Z" />
-    <!-- Beacon lantern cap -->
-    <path
-        android:fillColor="#FBBF24"
-        android:pathData="M46,35 L54,23 L62,35 Z" />
-    <!-- Golden light beams -->
-    <path
-        android:fillColor="#FDE68A"
-        android:pathData="M44,32 L26,26 L27,31 L43,35 Z" />
-    <path
-        android:fillColor="#FDE68A"
-        android:pathData="M64,32 L82,26 L81,31 L65,35 Z" />
-    <!-- Tower arched doorway -->
-    <path
-        android:fillColor="#0E2A47"
-        android:pathData="M51,58 L51,49 C51,47.3 52.3,46 54,46 C55.7,46 57,47.3 57,49 L57,58 Z" />
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="66dp"
+        android:height="66dp"
+        android:drawable="@drawable/sanad_logo_mark"
+        android:gravity="center" />
+</layer-list>

@@ -34,15 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ExamQuestionEntity
 import com.example.ui.components.CircularProgressRing
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.theme.Crimson600
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
+import com.example.ui.viewmodel.SanadUiState
 
 @Composable
 fun ExamResultScreen(
     attemptId: String,
-    uiState: ManaraUiState,
+    uiState: SanadUiState,
     questions: List<ExamQuestionEntity>,
     onLoadQuestions: (String) -> Unit,
     onBack: () -> Unit,
@@ -72,7 +72,7 @@ fun ExamResultScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = "نتيجة الامتحان",
                 subtitle = attempt.examTitle,
                 onBack = onBack,

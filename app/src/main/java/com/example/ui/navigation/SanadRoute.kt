@@ -14,42 +14,42 @@ import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class BottomTab(
-    val route: ManaraRoute,
+    val route: SanadRoute,
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
 ) {
     HOME(
-        route = ManaraRoute.Home,
+        route = SanadRoute.Home,
         label = "الرئيسية",
         selectedIcon = Icons.Filled.Home,
         unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_home"
     ),
     COURSES(
-        route = ManaraRoute.Courses,
+        route = SanadRoute.Courses,
         label = "الكورسات",
         selectedIcon = Icons.AutoMirrored.Filled.MenuBook,
         unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
         testTag = "nav_courses"
     ),
     EXAMS(
-        route = ManaraRoute.Exams,
+        route = SanadRoute.Exams,
         label = "الامتحانات",
         selectedIcon = Icons.Filled.Quiz,
         unselectedIcon = Icons.Outlined.Quiz,
         testTag = "nav_exams"
     ),
     SUBSCRIPTION(
-        route = ManaraRoute.Subscription,
+        route = SanadRoute.Subscription,
         label = "الاشتراك",
         selectedIcon = Icons.Filled.CardMembership,
         unselectedIcon = Icons.Outlined.CardMembership,
         testTag = "nav_subscription"
     ),
     ACCOUNT(
-        route = ManaraRoute.Account,
+        route = SanadRoute.Account,
         label = "حسابي",
         selectedIcon = Icons.Filled.Person,
         unselectedIcon = Icons.Outlined.Person,
@@ -57,21 +57,21 @@ enum class BottomTab(
     ),
 }
 
-sealed interface ManaraRoute {
+sealed interface SanadRoute {
     // Primary tabs
-    data object Home : ManaraRoute
-    data object Courses : ManaraRoute
-    data object Exams : ManaraRoute
-    data object Subscription : ManaraRoute
-    data object Account : ManaraRoute
+    data object Home : SanadRoute
+    data object Courses : SanadRoute
+    data object Exams : SanadRoute
+    data object Subscription : SanadRoute
+    data object Account : SanadRoute
 
     // Secondary screens
-    data class CourseDetail(val courseId: String) : ManaraRoute
-    data class VideoPlayer(val lessonId: String) : ManaraRoute
-    data class BookReader(val bookId: String) : ManaraRoute
-    data class ExamTaking(val examId: String) : ManaraRoute
-    data class ExamResult(val attemptId: String) : ManaraRoute
-    data object Notifications : ManaraRoute
-    data object PrivacyPolicy : ManaraRoute
-    data object Auth : ManaraRoute
+    data class CourseDetail(val courseId: String) : SanadRoute
+    data class VideoPlayer(val lessonId: String) : SanadRoute
+    data class BookReader(val bookId: String) : SanadRoute
+    data class ExamTaking(val examId: String) : SanadRoute
+    data class ExamResult(val attemptId: String) : SanadRoute
+    data object Notifications : SanadRoute
+    data object PrivacyPolicy : SanadRoute
+    data object Auth : SanadRoute
 }

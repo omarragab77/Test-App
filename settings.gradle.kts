@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Manara"
+rootProject.name = "SANAD"
 
 include(":app")

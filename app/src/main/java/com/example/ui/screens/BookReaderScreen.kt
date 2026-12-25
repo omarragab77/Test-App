@@ -38,15 +38,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.DynamicWatermarkOverlay
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.components.SecurityPillBadge
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
+import com.example.ui.viewmodel.SanadUiState
 
 @Composable
 fun BookReaderScreen(
     bookId: String,
-    uiState: ManaraUiState,
+    uiState: SanadUiState,
     onBack: () -> Unit,
 ) {
     BackHandler { onBack() }
@@ -65,7 +65,7 @@ fun BookReaderScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = book.title,
                 subtitle = "${book.author} · قراءة محمية دون مشاركة أو طباعة",
                 onBack = onBack,
@@ -99,7 +99,11 @@ fun BookReaderScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SecurityPillBadge(
-                            text = "FLAG_SECURE مفعل · لا يُسمح بالنسخ أو الطباعة",
+                            text = if (uiState.telemetry?.isFlagSecureActive == true) {
+                                "FLAG_SECURE مفعل · لا يُسمح بالنسخ أو الطباعة"
+                            } else {
+                                "وضع المعاينة · النسخ والطباعة معطّلان داخل القارئ"
+                            },
                             tint = Emerald600
                         )
                         Text(
@@ -117,11 +121,11 @@ fun BookReaderScreen(
                 // Permanent watermark overlay over document reader
                 DynamicWatermarkOverlay(
                     studentName = user?.fullName ?: "طالب",
-                    studentCode = user?.studentCode ?: "MNR",
+                    studentCode = user?.studentCode ?: "SND",
                     phoneLast4 = user?.phone?.takeLast(4) ?: "0000",
                     horizontalBias = if (currentPage % 2 == 0) 0.45f else -0.45f,
                     verticalBias = if (currentPage % 2 == 0) 0.2f else -0.25f,
-                    secondaryCode = "منارة · ${user?.studentCode ?: ""}",
+                    secondaryCode = "سَنَد · ${user?.studentCode ?: ""}",
                     lightOnDark = false,
                 )
             }

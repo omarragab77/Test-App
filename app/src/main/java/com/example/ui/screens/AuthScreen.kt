@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,26 +18,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,13 +56,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.SecurityPillBadge
+import com.example.R
+import com.example.ui.theme.Amber500
 import com.example.ui.theme.NileNavy800
+import com.example.ui.theme.NileNavy900
 import com.example.ui.theme.Teal700
 
 private enum class AuthMode { LOGIN, REGISTER, OTP, RECOVER }
@@ -98,68 +111,70 @@ fun AuthScreen(
                 .widthIn(max = 520.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Hero Header
+            // Warm Editorial Brand Hero
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        Brush.linearGradient(listOf(NileNavy800, Teal700))
+                        Brush.verticalGradient(
+                            colors = listOf(NileNavy900, NileNavy800, Teal700.copy(alpha = 0.92f))
+                        )
                     )
-                    .padding(horizontal = 24.dp, vertical = 32.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 52.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.size(72.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White,
+                        shadowElevation = 4.dp
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.School,
-                                contentDescription = "شعار منارة",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "منصة منارة التعليمية",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "تعلم آمن ومنظم للمرحلة الثانوية",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
+                        Image(
+                            painter = painterResource(R.drawable.sanad_logo_mark),
+                            contentDescription = "شعار سَنَد | SANAD",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(8.dp)
+                        )
                     }
-                    SecurityPillBadge(
-                        text = "حماية مرتبطة بمفتاح الجهاز · Android Keystore",
-                        tint = Color(0xFFCCFBF1),
+                    Text(
+                        text = "سَنَد | SANAD",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Color.White
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Amber500)
+                    )
+                    Text(
+                        text = "سندك في طريقك للجامعة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center
                     )
                 }
             }
 
-            // Form Card
+            // Overlapping Editorial Form Sheet
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                shape = RoundedCornerShape(22.dp),
+                    .offset(y = (-24).dp)
+                    .padding(horizontal = 16.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 0.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Mode Tabs
                     if (mode == AuthMode.LOGIN || mode == AuthMode.REGISTER) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -171,7 +186,19 @@ fun AuthScreen(
                                     mode = AuthMode.LOGIN
                                     errorText = null
                                 },
-                                label = { Text("تسجيل الدخول") },
+                                label = {
+                                    Text(
+                                        "تسجيل الدخول",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = if (mode == AuthMode.LOGIN) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 modifier = Modifier.weight(1f).testTag("auth_tab_login")
                             )
                             FilterChip(
@@ -180,256 +207,296 @@ fun AuthScreen(
                                     mode = AuthMode.REGISTER
                                     errorText = null
                                 },
-                                label = { Text("حساب جديد") },
+                                label = {
+                                    Text(
+                                        "حساب جديد",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = if (mode == AuthMode.REGISTER) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 modifier = Modifier.weight(1f).testTag("auth_tab_register")
                             )
                         }
                     }
 
-                    when (mode) {
-                        AuthMode.LOGIN -> {
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it },
-                                label = { Text("رقم الهاتف") },
-                                leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("auth_phone_input")
-                            )
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("كلمة المرور") },
-                                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("auth_password_input")
-                            )
-                            TextButton(
-                                onClick = { mode = AuthMode.RECOVER },
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Text("نسيت كلمة المرور؟")
-                            }
-                            if (errorText != null) {
-                                Text(
-                                    text = errorText!!,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    if (phone.length < 10) {
-                                        errorText = "أدخل رقم هاتف مصري صحيح."
-                                    } else {
-                                        onCompleteAuth(
-                                            fullName.ifBlank { "أحمد محمود الشريف" },
-                                            phone,
-                                            selectedGrade,
-                                            guardianPhone.ifBlank { "01001928374" },
-                                            false,
-                                            true
+                    AnimatedContent(
+                        targetState = mode,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 14 })
+                                .togetherWith(fadeOut(tween(150)))
+                        },
+                        label = "auth_mode_transition"
+                    ) { currentMode ->
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            when (currentMode) {
+                                AuthMode.LOGIN -> {
+                                    OutlinedTextField(
+                                        value = phone,
+                                        onValueChange = { phone = it },
+                                        label = { Text("رقم الهاتف") },
+                                        leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_phone_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        label = { Text("كلمة المرور") },
+                                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_password_input")
+                                    )
+                                    TextButton(
+                                        onClick = { mode = AuthMode.RECOVER },
+                                        modifier = Modifier.align(Alignment.End)
+                                    ) {
+                                        Text("نسيت كلمة المرور؟")
+                                    }
+                                    if (errorText != null) {
+                                        Text(
+                                            text = errorText!!,
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall
                                         )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_login_button")
-                            ) {
-                                Text("دخول آمن")
-                            }
-                        }
+                                    Button(
+                                        onClick = {
+                                            if (phone.length < 10) {
+                                                errorText = "أدخل رقم هاتف مصري صحيح."
+                                            } else {
+                                                onCompleteAuth(
+                                                    fullName.ifBlank { "أحمد محمود الشريف" },
+                                                    phone,
+                                                    selectedGrade,
+                                                    guardianPhone.ifBlank { "01001928374" },
+                                                    false,
+                                                    true
+                                                )
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_login_button")
+                                    ) {
+                                        Text("دخول إلى حسابك", fontWeight = FontWeight.Bold)
+                                    }
+                                }
 
-                        AuthMode.REGISTER -> {
-                            OutlinedTextField(
-                                value = fullName,
-                                onValueChange = { fullName = it },
-                                label = { Text("اسم الطالب ثلاثيًا") },
-                                leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it },
-                                label = { Text("رقم هاتف الطالب") },
-                                leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = "الصف الدراسي",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                grades.forEach { grade ->
-                                    FilterChip(
-                                        selected = selectedGrade == grade,
-                                        onClick = { selectedGrade = grade },
-                                        label = { Text(grade) },
+                                AuthMode.REGISTER -> {
+                                    OutlinedTextField(
+                                        value = fullName,
+                                        onValueChange = { fullName = it },
+                                        label = { Text("اسم الطالب ثلاثيًا") },
+                                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = guardianPhone,
-                                onValueChange = { guardianPhone = it },
-                                label = { Text("رقم ولي الأمر (للطمأنينة والمتابعة)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Checkbox(checked = isUnder15, onCheckedChange = { isUnder15 = it })
-                                Text(
-                                    text = "الطالب دون سن ١٥ عامًا (يتطلب موافقة ولي الأمر)",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
-                                Column {
-                                    Text(
-                                        text = "أوافق على سياسة الخصوصية وشروط عدم تسريب المحتوى",
-                                        style = MaterialTheme.typography.bodySmall
+                                    OutlinedTextField(
+                                        value = phone,
+                                        onValueChange = { phone = it },
+                                        label = { Text("رقم هاتف الطالب") },
+                                        leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    TextButton(onClick = onOpenPrivacyPolicy) {
-                                        Text("عرض سياسة الخصوصية والقانون ١٥١ لسنة ٢٠٢٠")
-                                    }
-                                }
-                            }
-                            AnimatedVisibility(visible = errorText != null) {
-                                Text(
-                                    text = errorText.orEmpty(),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    when {
-                                        fullName.trim().length < 4 -> errorText = "أدخل الاسم الكامل للطالب."
-                                        phone.trim().length < 10 -> errorText = "أدخل رقم هاتف صحيحًا."
-                                        !consentChecked -> errorText = "يجب الموافقة على سياسة الخصوصية للمتابعة."
-                                        isUnder15 && guardianPhone.trim().length < 10 -> errorText = "رقم ولي الأمر إلزامي لمن هم دون ١٥ عامًا."
-                                        else -> {
-                                            errorText = null
-                                            mode = AuthMode.OTP
+                                    Text(
+                                        text = "الصف الدراسي",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        grades.forEach { grade ->
+                                            FilterChip(
+                                                selected = selectedGrade == grade,
+                                                onClick = { selectedGrade = grade },
+                                                label = { Text(grade) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
                                         }
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_send_otp_button")
-                            ) {
-                                Text("إرسال رمز التحقق (OTP)")
-                            }
-                        }
-
-                        AuthMode.OTP -> {
-                            Icon(
-                                imageVector = Icons.Filled.VerifiedUser,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(36.dp).align(Alignment.CenterHorizontally)
-                            )
-                            Text(
-                                text = "تأكيد رقم الهاتف",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
-                            Text(
-                                text = "تم إرسال رمز تحقق تجريبي (1234) إلى $phone عبر ${if (otpChannel == 0) "واتساب" else "رسالة SMS"}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = otpChannel == 0,
-                                    onClick = { otpChannel = 0 },
-                                    label = { Text("واتساب (أولوية)") }
-                                )
-                                FilterChip(
-                                    selected = otpChannel == 1,
-                                    onClick = { otpChannel = 1 },
-                                    label = { Text("SMS احتياطي") }
-                                )
-                            }
-                            OutlinedTextField(
-                                value = otpCode,
-                                onValueChange = { otpCode = it.take(6) },
-                                label = { Text("أدخل الرمز (مثال: 1234)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Button(
-                                onClick = {
-                                    if (otpCode.length >= 4) {
-                                        onCompleteAuth(fullName, phone, selectedGrade, guardianPhone, isUnder15, consentChecked)
-                                    } else {
-                                        errorText = "أدخل الرمز المكوّن من ٤ أرقام."
+                                    OutlinedTextField(
+                                        value = guardianPhone,
+                                        onValueChange = { guardianPhone = it },
+                                        label = { Text("رقم ولي الأمر (للمتابعة)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Checkbox(checked = isUnder15, onCheckedChange = { isUnder15 = it })
+                                        Text(
+                                            text = "الطالب دون سن ١٥ عامًا (يتطلب موافقة ولي الأمر)",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(50.dp)
-                            ) {
-                                Text("تأكيد وتفعيل الحساب")
-                            }
-                            TextButton(onClick = { mode = AuthMode.REGISTER }) {
-                                Text("تعديل البيانات")
-                            }
-                        }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
+                                        Column {
+                                            Text(
+                                                text = "أوافق على سياسة الخصوصية وحماية المحتوى",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            TextButton(onClick = onOpenPrivacyPolicy) {
+                                                Text("عرض سياسة الخصوصية والقانون ١٥١ لسنة ٢٠٢٠")
+                                            }
+                                        }
+                                    }
+                                    AnimatedVisibility(visible = errorText != null) {
+                                        Text(
+                                            text = errorText.orEmpty(),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            when {
+                                                fullName.trim().length < 4 -> errorText = "أدخل الاسم الكامل للطالب."
+                                                phone.trim().length < 10 -> errorText = "أدخل رقم هاتف صحيحًا."
+                                                !consentChecked -> errorText = "يجب الموافقة على سياسة الخصوصية للمتابعة."
+                                                isUnder15 && guardianPhone.trim().length < 10 -> errorText = "رقم ولي الأمر إلزامي لمن هم دون ١٥ عامًا."
+                                                else -> {
+                                                    errorText = null
+                                                    mode = AuthMode.OTP
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("auth_send_otp_button")
+                                    ) {
+                                        Text("إرسال رمز التحقق (OTP)", fontWeight = FontWeight.Bold)
+                                    }
+                                }
 
-                        AuthMode.RECOVER -> {
-                            Text(
-                                text = "استرجاع كلمة المرور",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = "سنرسل رمز تحقق عبر واتساب أو SMS لإعادة تعيين كلمة المرور.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it },
-                                label = { Text("رقم الهاتف المسجل") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Button(
-                                onClick = { mode = AuthMode.OTP },
-                                modifier = Modifier.fillMaxWidth().height(50.dp)
-                            ) {
-                                Text("إرسال رمز الاسترجاع")
-                            }
-                            TextButton(onClick = { mode = AuthMode.LOGIN }) {
-                                Text("العودة لتسجيل الدخول")
+                                AuthMode.OTP -> {
+                                    Icon(
+                                        imageVector = Icons.Filled.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(40.dp).align(Alignment.CenterHorizontally)
+                                    )
+                                    Text(
+                                        text = "تأكيد رقم الهاتف",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    )
+                                    Text(
+                                        text = "أُرسل رمز تجريبي (1234) إلى $phone عبر ${if (otpChannel == 0) "واتساب" else "رسالة SMS"}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = otpChannel == 0,
+                                            onClick = { otpChannel = 0 },
+                                            label = { Text("واتساب") }
+                                        )
+                                        FilterChip(
+                                            selected = otpChannel == 1,
+                                            onClick = { otpChannel = 1 },
+                                            label = { Text("رسالة SMS") }
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = otpCode,
+                                        onValueChange = { otpCode = it.take(6) },
+                                        label = { Text("رمز التحقق (مثال: 1234)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (otpCode.length >= 4) {
+                                                onCompleteAuth(fullName, phone, selectedGrade, guardianPhone, isUnder15, consentChecked)
+                                            } else {
+                                                errorText = "أدخل الرمز المكوّن من ٤ أرقام."
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                                    ) {
+                                        Text("تأكيد وتفعيل الحساب", fontWeight = FontWeight.Bold)
+                                    }
+                                    TextButton(onClick = { mode = AuthMode.REGISTER }) {
+                                        Text("تعديل البيانات")
+                                    }
+                                }
+
+                                AuthMode.RECOVER -> {
+                                    Text(
+                                        text = "استرجاع كلمة المرور",
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                    Text(
+                                        text = "سنرسل رمز تحقق عبر واتساب أو SMS لإعادة تعيين كلمة المرور.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedTextField(
+                                        value = phone,
+                                        onValueChange = { phone = it },
+                                        label = { Text("رقم الهاتف المسجل") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        shape = RoundedCornerShape(14.dp),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = { mode = AuthMode.OTP },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                                    ) {
+                                        Text("إرسال رمز الاسترجاع", fontWeight = FontWeight.Bold)
+                                    }
+                                    TextButton(onClick = { mode = AuthMode.LOGIN }) {
+                                        Text("العودة لتسجيل الدخول")
+                                    }
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     OutlinedButton(
                         onClick = onDemoSignIn,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.secondary
                         ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_demo_button")
                     ) {
-                        Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("دخول سريع بحساب طالب تجريبي", fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("جرّب المنصة بحساب طالب تجريبي", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }

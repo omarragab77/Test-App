@@ -25,22 +25,22 @@ import androidx.room.RoomDatabase
         ExamAttemptEntity::class,
         NotificationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
-abstract class ManaraDatabase : RoomDatabase() {
-    abstract fun manaraDao(): ManaraDao
+abstract class SanadDatabase : RoomDatabase() {
+    abstract fun sanadDao(): SanadDao
 
     companion object {
         @Volatile
-        private var INSTANCE: ManaraDatabase? = null
+        private var INSTANCE: SanadDatabase? = null
 
-        fun getInstance(context: Context): ManaraDatabase {
+        fun getInstance(context: Context): SanadDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
-                    ManaraDatabase::class.java,
-                    "manara_platform.db"
+                    SanadDatabase::class.java,
+                    "sanad_platform.db"
                 )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

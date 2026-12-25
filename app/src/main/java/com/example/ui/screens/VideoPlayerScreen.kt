@@ -78,7 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.components.DynamicWatermarkOverlay
 import com.example.ui.components.FormatDuration
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.components.SecurityPillBadge
 import com.example.ui.components.StarRatingRow
 import com.example.ui.components.UnderstandingSelector
@@ -87,16 +87,16 @@ import com.example.ui.theme.Crimson600
 import com.example.ui.theme.Emerald600
 import com.example.ui.theme.NileNavy900
 import com.example.ui.theme.Teal700
-import com.example.ui.viewmodel.ManaraUiState
-import com.example.ui.viewmodel.ManaraViewModel
+import com.example.ui.viewmodel.SanadUiState
+import com.example.ui.viewmodel.SanadViewModel
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 @Composable
 fun VideoPlayerScreen(
     lessonId: String,
-    uiState: ManaraUiState,
-    viewModel: ManaraViewModel,
+    uiState: SanadUiState,
+    viewModel: SanadViewModel,
     onBack: () -> Unit,
     onOpenBook: (String) -> Unit,
 ) {
@@ -257,7 +257,7 @@ fun VideoPlayerScreen(
                 // Dynamic moving watermark (stays visible in fullscreen too!)
                 DynamicWatermarkOverlay(
                     studentName = user?.fullName ?: "طالب",
-                    studentCode = user?.studentCode ?: "MNR",
+                    studentCode = user?.studentCode ?: "SND",
                     phoneLast4 = phoneLast4,
                     horizontalBias = wmHBias,
                     verticalBias = wmVBias,
@@ -384,7 +384,7 @@ fun VideoPlayerScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = lesson.title,
                 subtitle = course?.teacherName,
                 onBack = onBack,

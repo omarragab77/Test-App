@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.DeviceTelemetry
@@ -21,8 +22,9 @@ import com.example.data.local.SubscriptionEntity
 import com.example.data.local.UnitEntity
 import com.example.data.local.UserEntity
 import com.example.data.repository.CodeRedemptionResult
-import com.example.data.repository.ManaraRepository
-import com.example.ui.navigation.ManaraRoute
+import com.example.data.repository.SanadRepository
+import com.example.ui.navigation.SanadRoute
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ActiveExamSession(
     val exam: ExamEntity,
@@ -41,7 +44,7 @@ data class ActiveExamSession(
     val lastSavedAtMillis: Long? = null,
 )
 
-data class ManaraUiState(
+data class SanadUiState(
     val isLoading: Boolean = true,
     val isLoggedIn: Boolean = true,
     val isDarkTheme: Boolean = false,
@@ -64,6 +67,11 @@ data class ManaraUiState(
     val challengeSignaturePreview: String? = null,
     val snackbarMessage: String? = null,
     val forceUpdateDialogVisible: Boolean = false,
+    val serverBaseUrl: String = "https://api.sanad-edu.example/v1/",
+    val useRemoteBackend: Boolean = false,
+    val isPingingServer: Boolean = false,
+    val serverPingMessage: String? = null,
+    val serverReachable: Boolean? = null,
 ) {
     val unreadNotificationsCount: Int
         get() = notifications.count { !it.isRead }
@@ -95,11 +103,11 @@ data class ManaraUiState(
         }
 }
 
-class ManaraViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = ManaraRepository(application.applicationContext)
+class SanadViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = SanadRepository(application.applicationContext)
 
-    private val _backStack = MutableStateFlow<List<ManaraRoute>>(listOf(ManaraRoute.Home))
-    val backStack: StateFlow<List<ManaraRoute>> = _backStack.asStateFlow()
+    private val _backStack = MutableStateFlow<List<SanadRoute>>(listOf(SanadRoute.Home))
+    val backStack: StateFlow<List<SanadRoute>> = _backStack.asStateFlow()
 
     private val _activeExamSession = MutableStateFlow<ActiveExamSession?>(null)
     val activeExamSession: StateFlow<ActiveExamSession?> = _activeExamSession.asStateFlow()
@@ -116,9 +124,12 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
         val signaturePreview: String? = null,
         val snackbarMessage: String? = null,
         val forceUpdateVisible: Boolean = false,
+        val isPingingServer: Boolean = false,
+        val serverPingMessage: String? = null,
+        val serverReachable: Boolean? = null,
     )
 
-    val uiState: StateFlow<ManaraUiState> = combine(
+    val uiState: StateFlow<SanadUiState> = combine(
         repository.isLoggedInFlow,
         repository.isDarkThemeFlow,
         repository.currentUser,
@@ -134,6 +145,8 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
         repository.exams,
         repository.examAttempts,
         repository.notifications,
+        repository.serverBaseUrlFlow,
+        repository.useRemoteBackendFlow,
         _ephemeral,
     ) { values: Array<Any?> ->
         @Suppress("UNCHECKED_CAST")
@@ -164,9 +177,11 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
         val attempts = values[13] as List<ExamAttemptEntity>
         @Suppress("UNCHECKED_CAST")
         val notifications = values[14] as List<NotificationEntity>
-        val flags = values[15] as EphemeralFlags
+        val serverUrl = values[15] as String
+        val useRemote = values[16] as Boolean
+        val flags = values[17] as EphemeralFlags
 
-        ManaraUiState(
+        SanadUiState(
             isLoading = flags.isLoading,
             isLoggedIn = loggedIn,
             isDarkTheme = dark,
@@ -189,34 +204,49 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
             challengeSignaturePreview = flags.signaturePreview,
             snackbarMessage = flags.snackbarMessage,
             forceUpdateDialogVisible = flags.forceUpdateVisible,
+            serverBaseUrl = serverUrl,
+            useRemoteBackend = useRemote,
+            isPingingServer = flags.isPingingServer,
+            serverPingMessage = flags.serverPingMessage,
+            serverReachable = flags.serverReachable,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ManaraUiState(isLoading = true)
+        initialValue = SanadUiState(isLoading = true)
     )
 
     init {
         viewModelScope.launch {
-            repository.ensureSeeded()
-            _ephemeral.update { it.copy(isLoading = false) }
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.ensureSeeded()
+                }
+            } catch (e: Exception) {
+                Log.e("SanadViewModel", "Failed during initial seed", e)
+                _ephemeral.update {
+                    it.copy(snackbarMessage = "حدث خطأ أثناء تهيئة البيانات المحلية")
+                }
+            } finally {
+                _ephemeral.update { it.copy(isLoading = false) }
+            }
         }
     }
 
     // Navigation
-    fun navigateTo(route: ManaraRoute) {
+    fun navigateTo(route: SanadRoute) {
         _backStack.update { stack ->
             if (stack.lastOrNull() == route) stack else stack + route
         }
     }
 
-    fun selectTab(route: ManaraRoute) {
+    fun selectTab(route: SanadRoute) {
         _backStack.value = listOf(route)
     }
 
     fun navigateBack() {
         _backStack.update { stack ->
-            if (stack.size > 1) stack.dropLast(1) else listOf(ManaraRoute.Home)
+            if (stack.size > 1) stack.dropLast(1) else listOf(SanadRoute.Home)
         }
     }
 
@@ -246,12 +276,39 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
         _ephemeral.update { it.copy(forceUpdateVisible = visible) }
     }
 
+    fun saveServerConfig(baseUrl: String, useRemote: Boolean) {
+        viewModelScope.launch {
+            repository.saveServerConfig(baseUrl, useRemote)
+            showMessage(
+                if (useRemote) "تم حفظ رابط الخادم وتفعيل وضع الاتصال الخارجي"
+                else "تم حفظ الرابط والبقاء على الوضع المحلي التجريبي"
+            )
+        }
+    }
+
+    fun pingServer(baseUrl: String) {
+        viewModelScope.launch {
+            _ephemeral.update {
+                it.copy(isPingingServer = true, serverPingMessage = "جارٍ فحص الاتصال بـ /v1/app/version-check …", serverReachable = null)
+            }
+            val result = repository.pingRemoteServer(baseUrl)
+            _ephemeral.update {
+                it.copy(
+                    isPingingServer = false,
+                    serverPingMessage = result.message,
+                    serverReachable = result.reachable,
+                    forceUpdateVisible = result.forceUpdateRequired,
+                )
+            }
+        }
+    }
+
     // Auth
     fun signInDemo() {
         viewModelScope.launch {
             repository.signInDemo()
-            _backStack.value = listOf(ManaraRoute.Home)
-            showMessage("مرحبًا بك في منصة منارة التعليمية")
+            _backStack.value = listOf(SanadRoute.Home)
+            showMessage("مرحبًا بك في منصة سَنَد | SANAD")
         }
     }
 
@@ -272,7 +329,7 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
                 isUnder15 = isUnder15,
                 guardianConsentAccepted = guardianConsentAccepted,
             )
-            _backStack.value = listOf(ManaraRoute.Home)
+            _backStack.value = listOf(SanadRoute.Home)
             showMessage("تم تفعيل جلستك وربط مفتاح الجهاز بنجاح")
         }
     }
@@ -280,14 +337,14 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
     fun signOut() {
         viewModelScope.launch {
             repository.signOut()
-            _backStack.value = listOf(ManaraRoute.Auth)
+            _backStack.value = listOf(SanadRoute.Auth)
         }
     }
 
     fun deleteAccount() {
         viewModelScope.launch {
             repository.deleteAccount()
-            _backStack.value = listOf(ManaraRoute.Auth)
+            _backStack.value = listOf(SanadRoute.Auth)
             showMessage("تم حذف الحساب وجميع السجلات المحلية نهائيًا")
         }
     }
@@ -380,7 +437,7 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
                     exam = exam,
                     questions = questions,
                 )
-                navigateTo(ManaraRoute.ExamTaking(exam.id))
+                navigateTo(SanadRoute.ExamTaking(exam.id))
             } else {
                 showMessage("لا توجد أسئلة متاحة لهذا الاختبار حاليًا")
             }
@@ -414,7 +471,7 @@ class ManaraViewModel(application: Application) : AndroidViewModel(application) 
             _reviewQuestions.value = session.questions
             _activeExamSession.value = null
             _backStack.update { stack ->
-                stack.dropLast(1) + ManaraRoute.ExamResult(attempt.id)
+                stack.dropLast(1) + SanadRoute.ExamResult(attempt.id)
             }
         }
     }

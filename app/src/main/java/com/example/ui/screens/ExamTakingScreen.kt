@@ -48,7 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.FormatDuration
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.theme.Amber600
 import com.example.ui.theme.Emerald600
 import com.example.ui.viewmodel.ActiveExamSession
@@ -88,7 +88,7 @@ fun ExamTakingScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = session.exam.title,
                 subtitle = "الإجابات الصحيحة مخفية حتى التسليم",
                 onBack = { showExitDialog = true },

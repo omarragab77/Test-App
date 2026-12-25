@@ -1,6 +1,6 @@
 {
-  "name": "منارة",
-  "description": "منصة تعليمية عربية متكاملة لطلاب المرحلة الثانوية مع حماية المحتوى والامتحانات وتتبع التقدم",
+  "name": "سَنَد | SANAD",
+  "description": "سندك في طريقك للجامعة. منصة تعليمية عربية متكاملة للمرحلة الثانوية مع حماية المحتوى والامتحانات وتتبع التقدم.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -2,12 +2,12 @@ package com.example.data.local
 
 import com.example.core.security.DeviceTelemetry
 
-object ManaraSeedData {
+object SanadSeedData {
 
     fun defaultStudent(): UserEntity = UserEntity(
         id = "stu-1001",
         fullName = "أحمد محمود الشريف",
-        studentCode = "MNR-3847",
+        studentCode = "SND-3847",
         phone = "01024885921",
         gradeName = "الصف الثالث الثانوي",
         groupName = "المجموعة الذهبية — علمي علوم",
@@ -241,7 +241,7 @@ object ManaraSeedData {
                 "الصفحة ١ — شدة التيار الكهربي\n\nيُعرَّف التيار الكهربي بأنه فيض من الشحنات الكهربية تسري خلال موصل.\n\nالقانون الأساسي:\nI = Q / t = (n × e) / t\n\nحيث:\n• I: شدة التيار بوحدة الأمبير (A)\n• Q: كمية الشحنة بالكولوم (C)\n• n: عدد الإلكترونات\n• e: شحنة الإلكترون الثابتة (1.6×10⁻¹⁹ C)",
                 "الصفحة ٢ — فرق الجهد وقانون أوم\n\nفرق الجهد الكهربي (V) هو الشغل المبذول لنقل وحدة الشحنات الكهربية بين نقطتين:\nV = W / Q\n\nنص قانون أوم:\nتتناسب شدة التيار المار في موصل طرديًا مع فرق الجهد بين طرفيه عند ثبوت درجة الحرارة.\nV = I × R",
                 "الصفحة ٣ — المقاومة النوعية والتوصيلية\n\nتعتمد مقاومة الموصل على طوله (L) ومساحة مقطعه (A) ونوع مادته ودرجة حرارته:\nR = ρe × (L / A)\n\nالمقاومة النوعية ρe خاصية فيزيائية مميزة للمادة، ومقلوبها هو التوصيلية الكهربية:\nσ = 1 / ρe",
-                "الصفحة ٤ — ملاحظات ذهبية للامتحان\n\n١. عند سحب سلك بانتظام ليزداد طوله للضعف، تقل مساحة مقطعه للنصف وتزداد مقاومته أربع مرات.\n٢. تُحسب القدرة الكهربية بالعلاقات:\nP = V × I = I²R = V² / R\n٣. هذا الملخص محمي للاستخدام الشخصي داخل منصة منارة فقط."
+                "الصفحة ٤ — ملاحظات ذهبية للامتحان\n\n١. عند سحب سلك بانتظام ليزداد طوله للضعف، تقل مساحة مقطعه للنصف وتزداد مقاومته أربع مرات.\n٢. تُحسب القدرة الكهربية بالعلاقات:\nP = V × I = I²R = V² / R\n٣. هذا الملخص محمي للاستخدام الشخصي داخل منصة سَنَد | SANAD فقط."
             ).joinToString("||PAGE||"),
         ),
         BookEntity(
@@ -361,19 +361,19 @@ object ManaraSeedData {
 
     fun activationCodes(): List<ActivationCodeEntity> = listOf(
         ActivationCodeEntity(
-            codeNormalized = "MNR-2026-CHEM",
+            codeNormalized = "SND-2026-CHEM",
             planName = "كورس الكيمياء العضوية والاتزان",
             durationDays = 90,
             amountPiasters = 30000,
         ),
         ActivationCodeEntity(
-            codeNormalized = "MNR-2026-FULL",
+            codeNormalized = "SND-2026-FULL",
             planName = "الباقة الشاملة لكل المواد",
             durationDays = 120,
             amountPiasters = 65000,
         ),
         ActivationCodeEntity(
-            codeNormalized = "MNR-2026-EXT30",
+            codeNormalized = "SND-2026-EXT30",
             planName = "تمديد ٣٠ يومًا للباقة الحالية",
             durationDays = 30,
             amountPiasters = 18000,

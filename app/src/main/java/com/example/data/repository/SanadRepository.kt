@@ -3,7 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.network.NetworkClient
+import com.example.core.network.ServerPingResult
 import com.example.core.security.DeviceSecurityManager
 import com.example.core.security.DeviceTelemetry
 import com.example.data.local.BookEntity
@@ -17,11 +20,11 @@ import com.example.data.local.LessonEntity
 import com.example.data.local.LessonFeedbackEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.LessonReportEntity
-import com.example.data.local.ManaraDao
-import com.example.data.local.ManaraDatabase
-import com.example.data.local.ManaraSeedData
 import com.example.data.local.NotificationEntity
 import com.example.data.local.PaymentEntity
+import com.example.data.local.SanadDao
+import com.example.data.local.SanadDatabase
+import com.example.data.local.SanadSeedData
 import com.example.data.local.SubscriptionEntity
 import com.example.data.local.UnitEntity
 import com.example.data.local.UserEntity
@@ -33,24 +36,32 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val Context.dataStore by preferencesDataStore(name = "manara_prefs")
+private val Context.dataStore by preferencesDataStore(name = "sanad_prefs")
 
 sealed interface CodeRedemptionResult {
     data class Success(val planName: String, val daysAdded: Int) : CodeRedemptionResult
     data class Error(val message: String) : CodeRedemptionResult
 }
 
-class ManaraRepository(private val context: Context) {
-    private val dao: ManaraDao = ManaraDatabase.getInstance(context).manaraDao()
+class SanadRepository(private val context: Context) {
+    private val dao: SanadDao = SanadDatabase.getInstance(context).sanadDao()
 
     private object PrefKeys {
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
-        val IS_SEEDED = booleanPreferencesKey("is_seeded_v1")
+        val IS_SEEDED = booleanPreferencesKey("is_seeded_v2")
+        val SERVER_BASE_URL = stringPreferencesKey("server_base_url")
+        val USE_REMOTE_BACKEND = booleanPreferencesKey("use_remote_backend")
     }
 
     val isLoggedInFlow: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.IS_LOGGED_IN] ?: false }
     val isDarkThemeFlow: Flow<Boolean> = context.dataStore.data.map { it[PrefKeys.IS_DARK_THEME] ?: false }
+    val serverBaseUrlFlow: Flow<String> = context.dataStore.data.map {
+        it[PrefKeys.SERVER_BASE_URL] ?: NetworkClient.DEFAULT_PLACEHOLDER_URL
+    }
+    val useRemoteBackendFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[PrefKeys.USE_REMOTE_BACKEND] ?: false
+    }
 
     val currentUser: Flow<UserEntity?> = dao.observeCurrentUser()
     val devices: Flow<List<DeviceEntity>> = dao.observeDevices()
@@ -93,32 +104,52 @@ class ManaraRepository(private val context: Context) {
             // Keep device telemetry fresh
             val user = dao.observeCurrentUser().first()
             if (user != null) {
-                dao.upsertDevice(ManaraSeedData.currentDevice(user.id, telemetry))
+                dao.upsertDevice(SanadSeedData.currentDevice(user.id, telemetry))
             }
         }
     }
 
     private suspend fun seedCatalogAndDemoData() {
-        val student = ManaraSeedData.defaultStudent()
+        val student = SanadSeedData.defaultStudent()
         dao.upsertUser(student)
-        dao.upsertDevice(ManaraSeedData.currentDevice(student.id, telemetry))
-        dao.insertCourses(ManaraSeedData.courses())
-        dao.insertUnits(ManaraSeedData.units())
-        dao.insertLessons(ManaraSeedData.lessons())
-        dao.insertBooks(ManaraSeedData.books())
-        ManaraSeedData.initialProgress().forEach { dao.upsertProgress(it) }
-        ManaraSeedData.initialComments().forEach { dao.insertComment(it) }
-        dao.upsertSubscription(ManaraSeedData.initialSubscription())
-        dao.insertPayments(ManaraSeedData.initialPayments())
-        dao.insertActivationCodes(ManaraSeedData.activationCodes())
-        dao.insertExams(ManaraSeedData.exams())
-        dao.insertExamQuestions(ManaraSeedData.examQuestions())
-        ManaraSeedData.initialAttempts().forEach { dao.insertExamAttempt(it) }
-        dao.insertNotifications(ManaraSeedData.initialNotifications())
+        dao.upsertDevice(SanadSeedData.currentDevice(student.id, telemetry))
+        dao.insertCourses(SanadSeedData.courses())
+        dao.insertUnits(SanadSeedData.units())
+        dao.insertLessons(SanadSeedData.lessons())
+        dao.insertBooks(SanadSeedData.books())
+        SanadSeedData.initialProgress().forEach { dao.upsertProgress(it) }
+        SanadSeedData.initialComments().forEach { dao.insertComment(it) }
+        dao.upsertSubscription(SanadSeedData.initialSubscription())
+        dao.insertPayments(SanadSeedData.initialPayments())
+        dao.insertActivationCodes(SanadSeedData.activationCodes())
+        dao.insertExams(SanadSeedData.exams())
+        dao.insertExamQuestions(SanadSeedData.examQuestions())
+        SanadSeedData.initialAttempts().forEach { dao.insertExamAttempt(it) }
+        dao.insertNotifications(SanadSeedData.initialNotifications())
     }
 
     suspend fun setDarkTheme(enabled: Boolean) {
         context.dataStore.edit { it[PrefKeys.IS_DARK_THEME] = enabled }
+    }
+
+    suspend fun saveServerConfig(baseUrl: String, useRemote: Boolean) {
+        val normalized = NetworkClient.normalizeBaseUrl(baseUrl)
+        context.dataStore.edit {
+            it[PrefKeys.SERVER_BASE_URL] = normalized
+            it[PrefKeys.USE_REMOTE_BACKEND] = useRemote
+        }
+        NetworkClient.configureSessionProviders(
+            tokenProvider = { null },
+            androidIdHashProvider = { telemetry.androidIdHash }
+        )
+    }
+
+    suspend fun pingRemoteServer(baseUrl: String): ServerPingResult {
+        NetworkClient.configureSessionProviders(
+            tokenProvider = { null },
+            androidIdHashProvider = { telemetry.androidIdHash }
+        )
+        return NetworkClient.pingServer(baseUrl)
     }
 
     suspend fun signInDemo() {
@@ -126,7 +157,7 @@ class ManaraRepository(private val context: Context) {
         if (existing == null) {
             seedCatalogAndDemoData()
         } else {
-            dao.upsertDevice(ManaraSeedData.currentDevice(existing.id, telemetry))
+            dao.upsertDevice(SanadSeedData.currentDevice(existing.id, telemetry))
         }
         context.dataStore.edit { it[PrefKeys.IS_LOGGED_IN] = true }
     }
@@ -145,8 +176,8 @@ class ManaraRepository(private val context: Context) {
         } else null
         val user = UserEntity(
             id = existing?.id ?: "stu-${UUID.randomUUID().toString().take(6)}",
-            fullName = fullName.ifBlank { "طالب منارة" },
-            studentCode = existing?.studentCode ?: "MNR-${(1000..9999).random()}",
+            fullName = fullName.ifBlank { "طالب سَنَد" },
+            studentCode = existing?.studentCode ?: "SND-${(1000..9999).random()}",
             phone = phone.trim(),
             gradeName = gradeName.ifBlank { "الصف الثالث الثانوي" },
             groupName = "مجموعة أونلاين",
@@ -155,7 +186,7 @@ class ManaraRepository(private val context: Context) {
             isUnder15 = isUnder15,
         )
         dao.upsertUser(user)
-        dao.upsertDevice(ManaraSeedData.currentDevice(user.id, telemetry))
+        dao.upsertDevice(SanadSeedData.currentDevice(user.id, telemetry))
         context.dataStore.edit { it[PrefKeys.IS_LOGGED_IN] = true }
     }
 
@@ -252,7 +283,7 @@ class ManaraRepository(private val context: Context) {
         }
         val normalized = rawCode.trim().uppercase(Locale.US)
         if (normalized.length < 6) {
-            return CodeRedemptionResult.Error("أدخل كود تفعيل صحيحًا (مثل MNR-2026-CHEM).")
+            return CodeRedemptionResult.Error("أدخل كود تفعيل صحيحًا (مثل SND-2026-CHEM).")
         }
         val codeEntity = dao.findActivationCode(normalized)
         if (codeEntity == null || codeEntity.isRedeemed) {
@@ -274,8 +305,8 @@ class ManaraRepository(private val context: Context) {
 
         // Unlock relevant courses
         when (normalized) {
-            "MNR-2026-CHEM" -> dao.unlockCourses(listOf("crs-chem"))
-            "MNR-2026-FULL" -> dao.unlockAllCourses()
+            "SND-2026-CHEM" -> dao.unlockCourses(listOf("crs-chem"))
+            "SND-2026-FULL" -> dao.unlockAllCourses()
         }
 
         // Extend active subscription
@@ -284,8 +315,8 @@ class ManaraRepository(private val context: Context) {
         dao.upsertSubscription(
             SubscriptionEntity(
                 id = currentSub?.id ?: "sub-2026-01",
-                planName = if (normalized == "MNR-2026-FULL") codeEntity.planName else (currentSub?.planName ?: codeEntity.planName),
-                coveredCoursesSummary = if (normalized == "MNR-2026-FULL") "جميع كورسات الصف الثالث الثانوي" else "${currentSub?.coveredCoursesSummary ?: ""} + ${codeEntity.planName}".trimStart(' ', '+'),
+                planName = if (normalized == "SND-2026-FULL") codeEntity.planName else (currentSub?.planName ?: codeEntity.planName),
+                coveredCoursesSummary = if (normalized == "SND-2026-FULL") "جميع كورسات الصف الثالث الثانوي" else "${currentSub?.coveredCoursesSummary ?: ""} + ${codeEntity.planName}".trimStart(' ', '+'),
                 startsAtText = currentSub?.startsAtText ?: today,
                 endsAtText = "ممدّد (+${codeEntity.durationDays} يوم)",
                 daysRemaining = newDays,
@@ -335,7 +366,7 @@ class ManaraRepository(private val context: Context) {
     }
 
     suspend fun signChallengeWithHardwareKey(): String {
-        val nonce = "manara-v1-${System.currentTimeMillis()}"
+        val nonce = "sanad-v1-${System.currentTimeMillis()}"
         return DeviceSecurityManager.signSessionChallenge(nonce)
     }
 

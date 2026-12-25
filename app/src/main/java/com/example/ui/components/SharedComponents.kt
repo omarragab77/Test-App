@@ -1,11 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +22,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,26 +41,35 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.Amber400
+import com.example.ui.theme.Amber500
 import com.example.ui.theme.Emerald600
 import com.example.ui.theme.SubjectArabicEnd
 import com.example.ui.theme.SubjectArabicStart
@@ -65,12 +81,101 @@ import com.example.ui.theme.SubjectMathEnd
 import com.example.ui.theme.SubjectMathStart
 import com.example.ui.theme.SubjectPhysicsEnd
 import com.example.ui.theme.SubjectPhysicsStart
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.delay
+
+/**
+ * Tactile spring press scale + ripple click for premium human-crafted feel.
+ */
+fun Modifier.bounceClick(
+    targetScale: Float = 0.97f,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) targetScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "bounce_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = androidx.compose.material3.ripple(),
+            onClick = onClick
+        )
+}
+
+/**
+ * Smooth staggered fade + slight vertical lift entrance for sections & cards.
+ */
+@Composable
+fun StaggeredEntrance(
+    index: Int,
+    modifier: Modifier = Modifier,
+    delayStepMs: Long = 45L,
+    content: @Composable () -> Unit,
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay((index * delayStepMs).coerceAtMost(240L))
+        visible = true
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)) +
+            slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialOffsetY = { it / 10 }
+            )
+    ) {
+        content()
+    }
+}
+
+/**
+ * Unified editorial card surface with crisp warm hairline border instead of heavy generic gray shadow.
+ */
+@Composable
+fun EditorialCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val interactiveMod = if (onClick != null) {
+        modifier
+            .clip(shape)
+            .bounceClick(targetScale = 0.975f, onClick = onClick)
+    } else {
+        modifier
+    }
+    Surface(
+        modifier = interactiveMod,
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        content = content
+    )
+}
 
 @Composable
-fun ManaraTopBar(
+fun SanadTopBar(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
@@ -79,32 +184,49 @@ fun ManaraTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("topbar_back_button")
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_back),
-                    tint = MaterialTheme.colorScheme.onSurface
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("topbar_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 4.dp, height = 20.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Amber500)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
-        } else {
-            Spacer(modifier = Modifier.width(4.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -112,6 +234,7 @@ fun ManaraTopBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp)
                 )
             }
         }
@@ -123,95 +246,63 @@ fun ManaraTopBar(
 fun SubjectArtworkBanner(
     artworkKey: String,
     modifier: Modifier = Modifier,
+    scrimStrength: Float = 0.72f,
     content: @Composable () -> Unit = {},
 ) {
-    val (startColor, endColor) = when (artworkKey) {
-        "physics" -> SubjectPhysicsStart to SubjectPhysicsEnd
-        "math" -> SubjectMathStart to SubjectMathEnd
-        "chem" -> SubjectChemStart to SubjectChemEnd
-        "arabic" -> SubjectArabicStart to SubjectArabicEnd
-        else -> SubjectBioStart to SubjectBioEnd
+    val (fallbackStart, fallbackEnd, drawableRes) = when (artworkKey) {
+        "physics" -> Triple(SubjectPhysicsStart, SubjectPhysicsEnd, R.drawable.img_subject_physics)
+        "math" -> Triple(SubjectMathStart, SubjectMathEnd, R.drawable.img_subject_math)
+        "chem" -> Triple(SubjectChemStart, SubjectChemEnd, R.drawable.img_subject_chem)
+        "arabic" -> Triple(SubjectArabicStart, SubjectArabicEnd, R.drawable.img_subject_arabic)
+        else -> Triple(SubjectBioStart, SubjectBioEnd, R.drawable.img_subject_chem)
+    }
+
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(drawableRes)
+    } else {
+        null
     }
 
     Box(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(startColor, endColor),
-                    start = Offset.Zero,
-                    end = Offset(900f, 500f),
-                )
-            )
+        modifier = modifier.background(
+            Brush.linearGradient(colors = listOf(fallbackStart, fallbackEnd))
+        )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val faintWhite = Color.White.copy(alpha = 0.13f)
-            val accentGold = Amber400.copy(alpha = 0.25f)
-
-            when (artworkKey) {
-                "physics" -> {
-                    // Sine wave + orbital rings
-                    val wave = Path()
-                    val step = w / 40f
-                    wave.moveTo(0f, h * 0.55f)
-                    for (i in 1..40) {
-                        val x = i * step
-                        val y = h * 0.55f + sin(i * 0.45) .toFloat() * (h * 0.2f)
-                        wave.lineTo(x, y)
-                    }
-                    drawPath(wave, color = accentGold, style = Stroke(width = 4f, cap = StrokeCap.Round))
-                    drawCircle(color = faintWhite, radius = h * 0.42f, center = Offset(w * 0.18f, h * 0.35f), style = Stroke(width = 3f))
-                    drawCircle(color = faintWhite, radius = h * 0.24f, center = Offset(w * 0.18f, h * 0.35f), style = Stroke(width = 2.5f))
-                    drawCircle(color = accentGold, radius = 9f, center = Offset(w * 0.18f, h * 0.35f))
-                }
-                "math" -> {
-                    // Subtle coordinate grid + cubic curve
-                    for (i in 1..5) {
-                        val x = w * i / 6f
-                        drawLine(faintWhite, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5f)
-                    }
-                    for (j in 1..3) {
-                        val y = h * j / 4f
-                        drawLine(faintWhite, Offset(0f, y), Offset(w, y), strokeWidth = 1.5f)
-                    }
-                    val curve = Path().apply {
-                        moveTo(0f, h * 0.85f)
-                        cubicTo(w * 0.3f, h * 0.1f, w * 0.6f, h * 0.9f, w, h * 0.2f)
-                    }
-                    drawPath(curve, color = accentGold, style = Stroke(width = 5f, cap = StrokeCap.Round))
-                }
-                "chem" -> {
-                    // Benzene-like hexagonal lattice
-                    val centers = listOf(Offset(w * 0.2f, h * 0.45f), Offset(w * 0.33f, h * 0.68f), Offset(w * 0.12f, h * 0.78f))
-                    centers.forEach { c ->
-                        val r = h * 0.26f
-                        val hex = Path()
-                        for (k in 0..5) {
-                            val angle = (k * 60.0) * PI / 180.0
-                            val px = c.x + (r * cos(angle)).toFloat()
-                            val py = c.y + (r * sin(angle)).toFloat()
-                            if (k == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
-                        }
-                        hex.close()
-                        drawPath(hex, color = faintWhite, style = Stroke(width = 3.5f))
-                        drawCircle(color = accentGold, radius = r * 0.55f, center = c, style = Stroke(width = 2.5f))
-                    }
-                }
-                else -> {
-                    // Geometric Islamic arch & radiating lines
-                    val arch = Path().apply {
-                        moveTo(w * 0.08f, h)
-                        lineTo(w * 0.08f, h * 0.48f)
-                        quadraticTo(w * 0.18f, h * 0.12f, w * 0.28f, h * 0.48f)
-                        lineTo(w * 0.28f, h)
-                    }
-                    drawPath(arch, color = accentGold, style = Stroke(width = 4f))
-                    drawCircle(color = faintWhite, radius = h * 0.38f, center = Offset(w * 0.18f, h * 0.45f), style = Stroke(width = 2.5f))
-                    drawCircle(color = faintWhite, radius = h * 0.55f, center = Offset(w * 0.18f, h * 0.45f), style = Stroke(width = 2f))
-                }
-            }
-        }
+        // Editorial gouache illustration loaded asynchronously with Coil
+        AsyncImage(
+            model = drawableRes,
+            contentDescription = null,
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+        // Refined RTL gradient scrim — keeps artwork vibrant on the LEFT while ensuring crisp Arabic legibility on the RIGHT
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            fallbackStart.copy(alpha = scrimStrength * 0.42f),
+                            fallbackStart.copy(alpha = scrimStrength * 0.90f),
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.28f)
+                        )
+                    )
+                )
+        )
         content()
     }
 }
@@ -228,7 +319,10 @@ fun CircularProgressRing(
 ) {
     val animated by animateFloatAsState(
         targetValue = (percent.coerceIn(0, 100) / 100f),
-        animationSpec = tween(durationMillis = 600),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessVeryLow
+        ),
         label = "ring_progress"
     )
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
@@ -266,8 +360,9 @@ fun SecurityPillBadge(
 ) {
     Surface(
         modifier = modifier,
-        color = tint.copy(alpha = 0.12f),
+        color = tint.copy(alpha = 0.14f),
         shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.22f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -278,7 +373,7 @@ fun SecurityPillBadge(
                 imageVector = Icons.Filled.Shield,
                 contentDescription = stringResource(R.string.cd_security_shield),
                 tint = tint,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(13.dp)
             )
             Text(
                 text = text,
@@ -308,9 +403,15 @@ fun UnderstandingSelector(
         options.forEach { (key, label, iconPair) ->
             val (icon, color) = iconPair
             val isSelected = selected == key
+            val scale by animateFloatAsState(
+                targetValue = if (isSelected) 1.02f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "understanding_scale"
+            )
             Surface(
                 modifier = Modifier
                     .weight(1f)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(14.dp))
                     .border(
@@ -318,7 +419,7 @@ fun UnderstandingSelector(
                         color = if (isSelected) color else MaterialTheme.colorScheme.outlineVariant,
                         shape = RoundedCornerShape(14.dp)
                     )
-                    .clickable { onSelect(key) }
+                    .bounceClick(targetScale = 0.95f) { onSelect(key) }
                     .testTag("understanding_$key"),
                 color = if (isSelected) color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
             ) {
@@ -385,7 +486,6 @@ fun DynamicWatermarkOverlay(
 ) {
     val textColor = if (lightOnDark) Color.White else Color.Black
     Box(modifier = modifier.fillMaxSize()) {
-        // Primary moving watermark
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -420,7 +520,6 @@ fun DynamicWatermarkOverlay(
             }
         }
 
-        // Faint secondary deterrent code on opposite corner
         Text(
             text = secondaryCode,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),

@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-private val ManaraLightColorScheme = lightColorScheme(
+private val SanadLightColorScheme = lightColorScheme(
     primary = NileNavy800,
     onPrimary = Color.White,
     primaryContainer = NileNavy100,
@@ -43,7 +43,7 @@ private val ManaraLightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF7F1D1D),
 )
 
-private val ManaraDarkColorScheme = darkColorScheme(
+private val SanadDarkColorScheme = darkColorScheme(
     primary = SkyPrimaryDark,
     onPrimary = NileNavy900,
     primaryContainer = SkyContainerDark,
@@ -73,7 +73,7 @@ private val ManaraDarkColorScheme = darkColorScheme(
     onErrorContainer = Crimson100,
 )
 
-val ManaraShapes = Shapes(
+val SanadShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
@@ -82,17 +82,17 @@ val ManaraShapes = Shapes(
 )
 
 @Composable
-fun ManaraTheme(
+fun SanadTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) ManaraDarkColorScheme else ManaraLightColorScheme
+    val colorScheme = if (darkTheme) SanadDarkColorScheme else SanadLightColorScheme
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = ManaraTypography,
-            shapes = ManaraShapes,
+            typography = SanadTypography,
+            shapes = SanadShapes,
             content = content
         )
     }

@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,14 +44,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.EditorialCard
+import com.example.ui.components.SanadTopBar
 import com.example.ui.components.SubjectArtworkBanner
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
+import com.example.ui.theme.NileNavy800
+import com.example.ui.viewmodel.SanadUiState
 
 @Composable
 fun CoursesScreen(
-    uiState: ManaraUiState,
+    uiState: SanadUiState,
     onOpenCourse: (String) -> Unit,
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -77,9 +80,9 @@ fun CoursesScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
-                title = "الكورسات والمناهج",
-                subtitle = "${uiState.courses.size} كورسات متاحة للصف الثالث الثانوي"
+            SanadTopBar(
+                title = "المناهج والكورسات",
+                subtitle = "${uiState.courses.size} مواد مقررة للصف الثالث الثانوي"
             )
 
             OutlinedTextField(
@@ -89,6 +92,12 @@ fun CoursesScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = NileNavy800,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -96,14 +105,30 @@ fun CoursesScreen(
             )
 
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(subjects) { subject ->
+                    val selected = selectedSubject == subject
                     FilterChip(
-                        selected = selectedSubject == subject,
+                        selected = selected,
                         onClick = { selectedSubject = subject },
-                        label = { Text(subject) },
+                        label = {
+                            Text(
+                                text = subject,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier.testTag("subject_chip_$subject")
                     )
                 }
@@ -112,107 +137,144 @@ fun CoursesScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(filtered, key = { it.id }) { course ->
-                    val progressPct = uiState.courseProgressPercent(course.id)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenCourse(course.id) }
-                            .testTag("course_card_${course.id}"),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    ) {
-                        Column {
-                            SubjectArtworkBanner(
-                                artworkKey = course.artworkKey,
+                if (filtered.isEmpty()) {
+                    item {
+                        EditorialCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 22.dp
+                        ) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(126.dp)
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                                    Surface(
-                                        color = if (course.isUnlocked) Emerald600.copy(alpha = 0.88f)
-                                        else Color.Black.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier.align(Alignment.TopStart)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (course.isUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                text = if (course.isUnlocked) "مشترك" else "يحتاج تفعيل · معاينة مجانية",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                                        Text(
-                                            text = course.subject,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White.copy(alpha = 0.85f),
-                                        )
-                                        Text(
-                                            text = course.title,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.padding(14.dp),
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = course.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                Icon(
+                                    Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(40.dp)
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${course.teacherName} · ${course.unitCount} وحدات · ${course.lessonCount} دروس",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "$progressPct%",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { progressPct / 100f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(50)),
+                                Text(
+                                    "لا توجد نتائج مطابقة",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    "جرّب البحث باسم مادة أخرى أو اختر «الكل».",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
+                } else {
+                    items(filtered, key = { it.id }) { course ->
+                        val progressPct = uiState.courseProgressPercent(course.id)
+                        EditorialCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                                .testTag("course_card_${course.id}"),
+                            cornerRadius = 24.dp,
+                            onClick = { onOpenCourse(course.id) }
+                        ) {
+                            Column {
+                                SubjectArtworkBanner(
+                                    artworkKey = course.artworkKey,
+                                    scrimStrength = 0.75f,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(142.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                                        Surface(
+                                            color = if (course.isUnlocked) Emerald600.copy(alpha = 0.90f)
+                                            else Color.Black.copy(alpha = 0.52f),
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier.align(Alignment.TopStart)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (course.isUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = if (course.isUnlocked) "مشترك" else "معاينة مجانية",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                            Text(
+                                                text = course.subject,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color(0xFFFDE68A),
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                text = course.title,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = course.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${course.teacherName} · ${course.unitCount} وحدات · ${course.lessonCount} دروس",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = "$progressPct%",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Emerald600,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { progressPct / 100f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(50)),
+                                        color = Emerald600,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                item { Spacer(modifier = Modifier.height(12.dp)) }
+                item { Spacer(modifier = Modifier.height(14.dp)) }
             }
         }
     }

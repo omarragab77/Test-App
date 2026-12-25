@@ -1,0 +1,158 @@
+:root {
+  --sanad-navy: #112b4a;
+  --sanad-emerald: #00875a;
+  --sanad-gold: #d9a01c;
+  --sanad-paper: #f7f5f0;
+  --sanad-surface: #ffffff;
+  --sanad-border: #e7e2d8;
+  --sanad-text: #142033;
+  --sanad-muted: #5f6c7d;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--sanad-paper);
+  color: var(--sanad-text);
+  font-family: 'Cairo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  direction: rtl;
+}
+
+.tabular-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sanad-card {
+  background: var(--sanad-surface);
+  border: 1px solid var(--sanad-border);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(17, 43, 74, 0.04);
+}
+
+.sanad-sider {
+  background: #112b4a !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sanad-sider .ant-menu-dark {
+  background: transparent;
+}
+
+.sanad-sider .ant-menu-dark .ant-menu-item-selected {
+  background: rgba(0, 135, 90, 0.92) !important;
+  border-radius: 10px;
+}
+
+.sanad-header {
+  background: var(--sanad-surface) !important;
+  border-bottom: 1px solid var(--sanad-border);
+  padding: 0 20px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.sanad-brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #00875a 0%, #0a6d4b 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 135, 90, 0.25);
+}
+
+.sanad-auth-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  background: var(--sanad-paper);
+}
+
+.sanad-auth-hero {
+  background: radial-gradient(circle at top right, #1d4470 0%, #112b4a 55%, #0b1c31 100%);
+  color: #f8fafc;
+  padding: 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.sanad-auth-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+}
+
+.sanad-kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--sanad-navy);
+  line-height: 1.2;
+}
+
+.sanad-code-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 12px;
+  background: #f4f1ea;
+  border: 1px solid var(--sanad-border);
+  border-radius: 10px;
+  direction: ltr;
+}
+
+.sanad-code-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  padding: 6px 8px;
+  background: #ffffff;
+  border: 1px solid #d9d2c5;
+  border-radius: 8px;
+  color: #112b4a;
+}
+
+.sanad-mono-box {
+  background: #f4f1ea;
+  border: 1px solid var(--sanad-border);
+  border-radius: 10px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  direction: ltr;
+  text-align: left;
+  word-break: break-all;
+}
+
+@media (max-width: 900px) {
+  .sanad-auth-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sanad-auth-hero {
+    padding: 32px 24px;
+  }
+}

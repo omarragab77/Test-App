@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 
 @Composable
 fun PrivacyPolicyScreen(onBack: () -> Unit) {
@@ -27,7 +27,7 @@ fun PrivacyPolicyScreen(onBack: () -> Unit) {
 
     val sections = listOf(
         "١. الحد الأدنى من البيانات الشخصية" to
-            "تجمع منصة منارة الحد الأدنى اللازم فقط لتشغيل حساب الطالب: الاسم، رقم الهاتف، الصف الدراسي، رقم ولي الأمر عند الحاجة، ومؤشرات أمان الجهاز لحماية المحتوى.",
+            "تجمع منصة سَنَد | SANAD الحد الأدنى اللازم فقط لتشغيل حساب الطالب: الاسم، رقم الهاتف، الصف الدراسي، رقم ولي الأمر عند الحاجة، ومؤشرات أمان الجهاز لحماية المحتوى.",
         "٢. الامتثال للقانون المصري ١٥١ لسنة ٢٠٢٠" to
             "يُراعى حفظ موافقة ولي الأمر وتاريخها بالنسبة للطلاب دون سن ١٥ عامًا باعتبار بيانات الأطفال بيانات حساسة. لا نبيع أو نشارك بيانات الطلاب مع أي طرف تسويقي خارجي.",
         "٣. شروط استخدام المحتوى ومنع التسريب" to
@@ -44,7 +44,7 @@ fun PrivacyPolicyScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = "سياسة الخصوصية والشروط",
                 subtitle = "حماية البيانات وحقوق المحتوى",
                 onBack = onBack,

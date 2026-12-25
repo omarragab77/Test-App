@@ -5,8 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,15 +25,18 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.security.DeviceSecurityManager
 import com.example.ui.navigation.BottomTab
-import com.example.ui.navigation.ManaraRoute
+import com.example.ui.navigation.SanadRoute
 import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BookReaderScreen
@@ -54,11 +65,11 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.SubscriptionScreen
 import com.example.ui.screens.VideoPlayerScreen
-import com.example.ui.theme.ManaraTheme
-import com.example.ui.viewmodel.ManaraViewModel
+import com.example.ui.theme.SanadTheme
+import com.example.ui.viewmodel.SanadViewModel
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: ManaraViewModel by viewModels()
+    private val viewModel: SanadViewModel by viewModels()
     private var recordingCallbackToken: Any? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,8 +80,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            ManaraTheme(darkTheme = uiState.isDarkTheme) {
-                ManaraAppRoot(viewModel = viewModel)
+            SanadTheme(darkTheme = uiState.isDarkTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    SanadAppRoot(viewModel = viewModel)
+                }
             }
         }
     }
@@ -90,7 +106,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ManaraAppRoot(viewModel: ManaraViewModel) {
+private fun SanadAppRoot(viewModel: SanadViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val backStack by viewModel.backStack.collectAsStateWithLifecycle()
     val activeExam by viewModel.activeExamSession.collectAsStateWithLifecycle()
@@ -111,15 +127,15 @@ private fun ManaraAppRoot(viewModel: ManaraViewModel) {
     }
 
     val currentRoute = when {
-        !uiState.isLoggedIn && backStack.lastOrNull() != ManaraRoute.PrivacyPolicy -> ManaraRoute.Auth
-        else -> backStack.lastOrNull() ?: ManaraRoute.Home
+        !uiState.isLoggedIn && backStack.lastOrNull() != SanadRoute.PrivacyPolicy -> SanadRoute.Auth
+        else -> backStack.lastOrNull() ?: SanadRoute.Home
     }
 
-    val showChrome = currentRoute is ManaraRoute.Home ||
-        currentRoute is ManaraRoute.Courses ||
-        currentRoute is ManaraRoute.Exams ||
-        currentRoute is ManaraRoute.Subscription ||
-        currentRoute is ManaraRoute.Account
+    val showChrome = currentRoute is SanadRoute.Home ||
+        currentRoute is SanadRoute.Courses ||
+        currentRoute is SanadRoute.Exams ||
+        currentRoute is SanadRoute.Subscription ||
+        currentRoute is SanadRoute.Account
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
@@ -129,27 +145,43 @@ private fun ManaraAppRoot(viewModel: ManaraViewModel) {
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (showChrome && !isWide) {
-                    NavigationBar {
-                        BottomTab.entries.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
+                    Column {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                        ) {
+                            BottomTab.entries.forEach { tab ->
+                                val selected = currentRoute == tab.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { viewModel.selectTab(tab.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    modifier = Modifier.testTag(tab.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -181,62 +213,75 @@ private fun ManaraAppRoot(viewModel: ManaraViewModel) {
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (val route = currentRoute) {
-                        ManaraRoute.Auth -> AuthScreen(
+                    AnimatedContent(
+                        targetState = currentRoute,
+                        transitionSpec = {
+                            val isDetailPush = targetState !in BottomTab.entries.map { it.route }
+                            if (isDetailPush) {
+                                (fadeIn(tween(240)) + slideInHorizontally(tween(240)) { -it / 10 })
+                                    .togetherWith(fadeOut(tween(160)))
+                            } else {
+                                fadeIn(tween(210)).togetherWith(fadeOut(tween(140)))
+                            }
+                        },
+                        label = "sanad_route_transition"
+                    ) { route ->
+                    when (route) {
+                        SanadRoute.Auth -> AuthScreen(
                             onDemoSignIn = { viewModel.signInDemo() },
                             onCompleteAuth = { name, phone, grade, guardian, under15, consent ->
                                 viewModel.registerOrLogin(name, phone, grade, guardian, under15, consent)
                             },
-                            onOpenPrivacyPolicy = { viewModel.navigateTo(ManaraRoute.PrivacyPolicy) }
+                            onOpenPrivacyPolicy = { viewModel.navigateTo(SanadRoute.PrivacyPolicy) }
                         )
 
-                        ManaraRoute.Home -> HomeScreen(
+                        SanadRoute.Home -> HomeScreen(
                             uiState = uiState,
-                            onOpenNotifications = { viewModel.navigateTo(ManaraRoute.Notifications) },
-                            onOpenCourse = { viewModel.navigateTo(ManaraRoute.CourseDetail(it)) },
-                            onResumeLesson = { viewModel.navigateTo(ManaraRoute.VideoPlayer(it)) },
-                            onOpenCoursesTab = { viewModel.selectTab(ManaraRoute.Courses) },
-                            onOpenSubscriptionTab = { viewModel.selectTab(ManaraRoute.Subscription) },
-                            onOpenExamsTab = { viewModel.selectTab(ManaraRoute.Exams) },
+                            onOpenNotifications = { viewModel.navigateTo(SanadRoute.Notifications) },
+                            onOpenCourse = { viewModel.navigateTo(SanadRoute.CourseDetail(it)) },
+                            onResumeLesson = { viewModel.navigateTo(SanadRoute.VideoPlayer(it)) },
+                            onOpenCoursesTab = { viewModel.selectTab(SanadRoute.Courses) },
+                            onOpenSubscriptionTab = { viewModel.selectTab(SanadRoute.Subscription) },
+                            onOpenExamsTab = { viewModel.selectTab(SanadRoute.Exams) },
                         )
 
-                        ManaraRoute.Courses -> CoursesScreen(
+                        SanadRoute.Courses -> CoursesScreen(
                             uiState = uiState,
-                            onOpenCourse = { viewModel.navigateTo(ManaraRoute.CourseDetail(it)) }
+                            onOpenCourse = { viewModel.navigateTo(SanadRoute.CourseDetail(it)) }
                         )
 
-                        is ManaraRoute.CourseDetail -> CourseDetailScreen(
+                        is SanadRoute.CourseDetail -> CourseDetailScreen(
                             courseId = route.courseId,
                             uiState = uiState,
                             viewModel = viewModel,
                             onBack = { viewModel.navigateBack() },
-                            onOpenLesson = { viewModel.navigateTo(ManaraRoute.VideoPlayer(it)) },
-                            onOpenBook = { viewModel.navigateTo(ManaraRoute.BookReader(it)) },
+                            onOpenLesson = { viewModel.navigateTo(SanadRoute.VideoPlayer(it)) },
+                            onOpenBook = { viewModel.navigateTo(SanadRoute.BookReader(it)) },
                             onStartExam = { viewModel.startExam(it) },
-                            onGoToSubscription = { viewModel.selectTab(ManaraRoute.Subscription) },
+                            onGoToSubscription = { viewModel.selectTab(SanadRoute.Subscription) },
                         )
 
-                        is ManaraRoute.VideoPlayer -> VideoPlayerScreen(
+                        is SanadRoute.VideoPlayer -> VideoPlayerScreen(
                             lessonId = route.lessonId,
                             uiState = uiState,
                             viewModel = viewModel,
                             onBack = { viewModel.navigateBack() },
-                            onOpenBook = { viewModel.navigateTo(ManaraRoute.BookReader(it)) },
+                            onOpenBook = { viewModel.navigateTo(SanadRoute.BookReader(it)) },
                         )
 
-                        is ManaraRoute.BookReader -> BookReaderScreen(
+                        is SanadRoute.BookReader -> BookReaderScreen(
                             bookId = route.bookId,
                             uiState = uiState,
                             onBack = { viewModel.navigateBack() },
                         )
 
-                        ManaraRoute.Exams -> ExamsScreen(
+                        SanadRoute.Exams -> ExamsScreen(
                             uiState = uiState,
                             onStartExam = { viewModel.startExam(it) },
-                            onOpenAttemptResult = { viewModel.navigateTo(ManaraRoute.ExamResult(it)) },
+                            onOpenAttemptResult = { viewModel.navigateTo(SanadRoute.ExamResult(it)) },
                         )
 
-                        is ManaraRoute.ExamTaking -> {
+                        is SanadRoute.ExamTaking -> {
                             val session = activeExam
                             if (session != null) {
                                 ExamTakingScreen(
@@ -247,11 +292,13 @@ private fun ManaraAppRoot(viewModel: ManaraViewModel) {
                                     onCancelExam = { viewModel.navigateBack() },
                                 )
                             } else {
-                                viewModel.navigateBack()
+                                LaunchedEffect(Unit) {
+                                    viewModel.navigateBack()
+                                }
                             }
                         }
 
-                        is ManaraRoute.ExamResult -> ExamResultScreen(
+                        is SanadRoute.ExamResult -> ExamResultScreen(
                             attemptId = route.attemptId,
                             uiState = uiState,
                             questions = reviewQuestions,
@@ -259,33 +306,36 @@ private fun ManaraAppRoot(viewModel: ManaraViewModel) {
                             onBack = { viewModel.navigateBack() },
                         )
 
-                        ManaraRoute.Subscription -> SubscriptionScreen(
+                        SanadRoute.Subscription -> SubscriptionScreen(
                             uiState = uiState,
                             onRedeemCode = { code, cb -> viewModel.redeemCode(code, cb) }
                         )
 
-                        ManaraRoute.Account -> AccountScreen(
+                        SanadRoute.Account -> AccountScreen(
                             uiState = uiState,
                             onToggleDarkTheme = { viewModel.setDarkTheme(it) },
-                            onOpenNotifications = { viewModel.navigateTo(ManaraRoute.Notifications) },
-                            onOpenPrivacyPolicy = { viewModel.navigateTo(ManaraRoute.PrivacyPolicy) },
+                            onOpenNotifications = { viewModel.navigateTo(SanadRoute.Notifications) },
+                            onOpenPrivacyPolicy = { viewModel.navigateTo(SanadRoute.PrivacyPolicy) },
                             onTestHardwareSignature = { viewModel.testHardwareKeySignature() },
                             onRequestDeviceChange = { viewModel.requestDeviceChange(it) },
+                            onSaveServerConfig = { url, enabled -> viewModel.saveServerConfig(url, enabled) },
+                            onPingServer = { url -> viewModel.pingServer(url) },
                             onShowForceUpdatePreview = { viewModel.setForceUpdateDialogVisible(true) },
                             onSignOut = { viewModel.signOut() },
                             onDeleteAccount = { viewModel.deleteAccount() },
                         )
 
-                        ManaraRoute.Notifications -> NotificationsScreen(
+                        SanadRoute.Notifications -> NotificationsScreen(
                             uiState = uiState,
                             onBack = { viewModel.navigateBack() },
                             onMarkRead = { viewModel.markNotificationRead(it) },
                             onMarkAllRead = { viewModel.markAllNotificationsRead() },
                         )
 
-                        ManaraRoute.PrivacyPolicy -> PrivacyPolicyScreen(
+                        SanadRoute.PrivacyPolicy -> PrivacyPolicyScreen(
                             onBack = { viewModel.navigateBack() }
                         )
+                    }
                     }
                 }
             }

@@ -34,14 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.ManaraTopBar
+import com.example.ui.components.SanadTopBar
 import com.example.ui.theme.Amber600
 import com.example.ui.theme.Emerald600
-import com.example.ui.viewmodel.ManaraUiState
+import com.example.ui.viewmodel.SanadUiState
 
 @Composable
 fun NotificationsScreen(
-    uiState: ManaraUiState,
+    uiState: SanadUiState,
     onBack: () -> Unit,
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
@@ -54,7 +54,7 @@ fun NotificationsScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            ManaraTopBar(
+            SanadTopBar(
                 title = "الإشعارات",
                 subtitle = "${uiState.unreadNotificationsCount} غير مقروءة",
                 onBack = onBack,

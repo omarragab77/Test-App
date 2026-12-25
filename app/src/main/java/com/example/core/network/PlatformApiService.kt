@@ -1,69 +1,307 @@
 package com.example.core.network
 
+import com.squareup.moshi.JsonClass
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 
 /**
- * REST API v1 contract matching the NestJS Modular Monolith backend
- * specified in the platform architectural report.
- * Ready to point Retrofit at the production HTTPS endpoint once deployed.
+ * Full REST API v1 contract matching the NestJS Modular Monolith backend
+ * (PostgreSQL + Redis + Bunny Stream + Cloudflare R2/Bunny Storage).
  */
+
+// --- Auth & OTP ---
+@JsonClass(generateAdapter = true)
+data class RegisterRequest(
+    val fullName: String,
+    val phone: String,
+    val password: String,
+    val gradeId: String,
+    val guardianPhone: String? = null,
+    val isUnder15: Boolean = false,
+    val guardianConsentAccepted: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class OtpVerifyRequest(
+    val phone: String,
+    val code: String,
+    val purpose: String, // "register" | "recover" | "device_change"
+    val channel: String, // "whatsapp" | "sms"
+)
+
+@JsonClass(generateAdapter = true)
 data class LoginRequest(
     val phone: String,
     val password: String,
     val devicePublicKey: String,
     val androidIdHash: String,
     val deviceModel: String,
+    val osVersion: String,
     val widevineLevel: String,
 )
 
+@JsonClass(generateAdapter = true)
+data class AuthTokenResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresInSeconds: Int,
+    val studentId: String,
+    val studentCode: String,
+    val fullName: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class RefreshTokenRequest(
+    val refreshToken: String,
+    val deviceChallengeSignature: String,
+)
+
+// --- Devices ---
+@JsonClass(generateAdapter = true)
+data class DeviceChangeRequest(
+    val deviceId: String,
+    val reason: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class DeviceInfoDto(
+    val id: String,
+    val model: String,
+    val osVersion: String,
+    val widevineLevel: String,
+    val isPrimary: Boolean,
+    val lastSeenAt: String,
+)
+
+// --- Courses & Protected Content ---
+@JsonClass(generateAdapter = true)
+data class CourseSummaryDto(
+    val id: String,
+    val title: String,
+    val subject: String,
+    val teacherName: String,
+    val gradeName: String,
+    val description: String,
+    val unitCount: Int,
+    val lessonCount: Int,
+    val isUnlocked: Boolean,
+    val progressPercent: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class SignedBookUrlResponse(
+    val signedUrl: String,
+    val expiresInSeconds: Int,
+    val watermarkText: String,
+)
+
+// --- Video Playback & Single-Stream Lock ---
+@JsonClass(generateAdapter = true)
 data class PlaybackTokenRequest(
     val lessonId: String,
     val deviceSignature: String,
+    val widevineLevel: String,
 )
 
+@JsonClass(generateAdapter = true)
 data class PlaybackTokenResponse(
-    val token: String,
+    val sessionToken: String,
     val expiresInSeconds: Int,
     val manifestUrl: String,
-    val watermarkText: String,
-    val secondaryCode: String,
+    val provider: String, // "bunny_stream" | "vdocipher" | "cloudflare_stream"
+    val drmLicenseUrl: String? = null,
+    val watermarkPrimary: String,
+    val watermarkSecondary: String,
+    val resumePositionSeconds: Int = 0,
 )
 
+@JsonClass(generateAdapter = true)
 data class HeartbeatRequest(
+    val sessionToken: String,
     val lessonId: String,
     val positionSeconds: Int,
     val watchedSecondsDelta: Int,
-    val sessionToken: String,
 )
 
+@JsonClass(generateAdapter = true)
+data class HeartbeatResponse(
+    val accepted: Boolean,
+    val watchedPercent: Int,
+    val isCompleted: Boolean,
+    val nextHeartbeatSeconds: Int = 30,
+)
+
+// --- Interaction ---
+@JsonClass(generateAdapter = true)
+data class LessonFeedbackRequest(
+    val understanding: String, // "understood" | "partial" | "not_understood"
+    val note: String? = null,
+    val rating: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class LessonCommentRequest(val content: String)
+
+@JsonClass(generateAdapter = true)
+data class LessonReportRequest(
+    val category: String,
+    val details: String,
+)
+
+// --- Subscriptions & Prepaid Activation Codes ---
+@JsonClass(generateAdapter = true)
 data class RedeemCodeRequest(val code: String)
 
+@JsonClass(generateAdapter = true)
+data class RedeemCodeResponse(
+    val success: Boolean,
+    val planName: String,
+    val addedDays: Int,
+    val endsAtUtc: String,
+    val messageAr: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class SubscriptionDto(
+    val id: String,
+    val planName: String,
+    val coveredCoursesSummary: String,
+    val startsAtUtc: String,
+    val endsAtUtc: String,
+    val daysRemaining: Int,
+    val status: String,
+)
+
+// --- Exams ---
+@JsonClass(generateAdapter = true)
+data class ExamSummaryDto(
+    val id: String,
+    val courseId: String,
+    val title: String,
+    val durationMinutes: Int,
+    val attemptsAllowed: Int,
+    val attemptsUsed: Int,
+    val totalPoints: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class ExamAnswersAutosaveRequest(
+    val answers: Map<String, Int>,
+)
+
+@JsonClass(generateAdapter = true)
+data class ExamSubmitResponse(
+    val attemptId: String,
+    val scorePoints: Int,
+    val totalPoints: Int,
+    val percentage: Int,
+    val submittedAtUtc: String,
+)
+
+// --- Version & Health ---
+@JsonClass(generateAdapter = true)
 data class AppVersionStatusResponse(
-    val minSupportedVersionCode: Int,
-    val latestVersionName: String,
-    val forceUpdate: Boolean,
+    val status: String = "ok",
+    val minSupportedVersionCode: Int = 1,
+    val latestVersionName: String = "1.0",
+    val forceUpdate: Boolean = false,
+    val messageAr: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class SimpleApiMessage(
+    val ok: Boolean,
     val messageAr: String,
 )
 
 interface PlatformApiService {
-    @POST("v1/auth/login")
-    suspend fun login(@Body request: LoginRequest): Map<String, String>
+    // Health / Force Update
+    @GET("app/version-check")
+    suspend fun checkAppVersion(): AppVersionStatusResponse
 
-    @POST("v1/lessons/{lessonId}/playback-token")
+    // Auth
+    @POST("auth/register")
+    suspend fun register(@Body request: RegisterRequest): SimpleApiMessage
+
+    @POST("auth/otp/verify")
+    suspend fun verifyOtp(@Body request: OtpVerifyRequest): AuthTokenResponse
+
+    @POST("auth/login")
+    suspend fun login(@Body request: LoginRequest): AuthTokenResponse
+
+    @POST("auth/refresh")
+    suspend fun refreshToken(@Body request: RefreshTokenRequest): AuthTokenResponse
+
+    @DELETE("account")
+    suspend fun deleteAccount(): SimpleApiMessage
+
+    // Devices
+    @GET("devices/me")
+    suspend fun getMyDevices(): List<DeviceInfoDto>
+
+    @POST("devices/request-change")
+    suspend fun requestDeviceChange(@Body request: DeviceChangeRequest): SimpleApiMessage
+
+    // Courses & Books
+    @GET("courses")
+    suspend fun getCourses(): List<CourseSummaryDto>
+
+    @GET("books/{bookId}/signed-url")
+    suspend fun getSignedBookUrl(@Path("bookId") bookId: String): SignedBookUrlResponse
+
+    // Playback & Single-Stream Lock
+    @POST("lessons/{lessonId}/playback-token")
     suspend fun requestPlaybackToken(
         @Path("lessonId") lessonId: String,
         @Body request: PlaybackTokenRequest
     ): PlaybackTokenResponse
 
-    @POST("v1/playback/heartbeat")
-    suspend fun sendPlaybackHeartbeat(@Body request: HeartbeatRequest): Map<String, Any>
+    @POST("playback/heartbeat")
+    suspend fun sendPlaybackHeartbeat(@Body request: HeartbeatRequest): HeartbeatResponse
 
-    @POST("v1/subscriptions/redeem-code")
-    suspend fun redeemActivationCode(@Body request: RedeemCodeRequest): Map<String, Any>
+    @POST("playback/release")
+    suspend fun releasePlaybackLock(@Body body: Map<String, String>): SimpleApiMessage
 
-    @GET("v1/app/version-check")
-    suspend fun checkAppVersion(): AppVersionStatusResponse
+    // Feedback, Comments & Reports
+    @POST("lessons/{lessonId}/feedback")
+    suspend fun submitFeedback(
+        @Path("lessonId") lessonId: String,
+        @Body request: LessonFeedbackRequest
+    ): SimpleApiMessage
+
+    @POST("lessons/{lessonId}/comments")
+    suspend fun postComment(
+        @Path("lessonId") lessonId: String,
+        @Body request: LessonCommentRequest
+    ): SimpleApiMessage
+
+    @POST("lessons/{lessonId}/reports")
+    suspend fun reportIssue(
+        @Path("lessonId") lessonId: String,
+        @Body request: LessonReportRequest
+    ): SimpleApiMessage
+
+    // Subscriptions & Prepaid Codes (No In-App Purchase!)
+    @GET("subscriptions/me")
+    suspend fun getMySubscription(): SubscriptionDto
+
+    @POST("subscriptions/redeem-code")
+    suspend fun redeemActivationCode(@Body request: RedeemCodeRequest): RedeemCodeResponse
+
+    // Exams (Server-enforced timer & grading)
+    @GET("exams")
+    suspend fun getExams(): List<ExamSummaryDto>
+
+    @PUT("attempts/{attemptId}/answers")
+    suspend fun autosaveExamAnswers(
+        @Path("attemptId") attemptId: String,
+        @Body request: ExamAnswersAutosaveRequest
+    ): SimpleApiMessage
+
+    @POST("attempts/{attemptId}/submit")
+    suspend fun submitExamAttempt(@Path("attemptId") attemptId: String): ExamSubmitResponse
 }

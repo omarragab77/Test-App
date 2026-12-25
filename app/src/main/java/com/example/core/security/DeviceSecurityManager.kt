@@ -9,7 +9,9 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import android.view.WindowManager
+import com.example.BuildConfig
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -35,14 +37,30 @@ data class DeviceTelemetry(
 
 object DeviceSecurityManager {
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val KEY_ALIAS = "manara_device_binding_key_v1"
+    private const val KEY_ALIAS = "sanad_device_binding_key_v1"
     private val WIDEVINE_UUID = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
 
-    fun enableFlagSecure(activity: Activity) {
-        activity.window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
+    private const val TAG = "DeviceSecurityManager"
+
+    fun shouldEnforceFlagSecure(): Boolean = !BuildConfig.DEBUG && !isLikelyEmulator()
+
+    fun enableFlagSecure(activity: Activity): Boolean {
+        return try {
+            if (shouldEnforceFlagSecure()) {
+                activity.window.setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+                )
+                true
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                Log.i(TAG, "FLAG_SECURE skipped in debug/emulator environment to allow display streaming")
+                false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to update FLAG_SECURE", e)
+            false
+        }
     }
 
     @SuppressLint("HardwareIds")
@@ -55,8 +73,42 @@ object DeviceSecurityManager {
         }
     }
 
+    fun isLikelyEmulator(): Boolean {
+        val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
+        val model = Build.MODEL.orEmpty().lowercase()
+        val hardware = Build.HARDWARE.orEmpty().lowercase()
+        val product = Build.PRODUCT.orEmpty().lowercase()
+        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase()
+        val brand = Build.BRAND.orEmpty().lowercase()
+        val device = Build.DEVICE.orEmpty().lowercase()
+        return fingerprint.startsWith("generic") ||
+            fingerprint.contains("emulator") ||
+            fingerprint.contains("cuttlefish") ||
+            model.contains("emulator") ||
+            model.contains("android sdk built for") ||
+            model.contains("cuttlefish") ||
+            hardware.contains("goldfish") ||
+            hardware.contains("ranchu") ||
+            hardware.contains("cutf_cvm") ||
+            hardware.contains("vbox") ||
+            product.contains("sdk") ||
+            product.contains("emulator") ||
+            product.contains("vsoc") ||
+            product.contains("cuttlefish") ||
+            manufacturer.contains("genymotion") ||
+            brand.startsWith("generic") ||
+            device.startsWith("generic") ||
+            device.contains("vsoc")
+    }
+
     fun getWidevineSecurityLevel(): String {
+        if (isLikelyEmulator()) {
+            return "L3 (بيئة محاكي — يعمل على أجهزة الطلاب الحقيقية)"
+        }
         return try {
+            if (!MediaDrm.isCryptoSchemeSupported(WIDEVINE_UUID)) {
+                return "غير مدعوم على هذا الجهاز"
+            }
             val mediaDrm = MediaDrm(WIDEVINE_UUID)
             val level = try {
                 mediaDrm.getPropertyString("securityLevel")
@@ -75,7 +127,7 @@ object DeviceSecurityManager {
                 else -> level ?: "غير محدد"
             }
         } catch (_: Exception) {
-            "L3 / غير متاح على المحاكي"
+            "L3 / غير متاح"
         }
     }
 
@@ -158,6 +210,7 @@ object DeviceSecurityManager {
             keystoreKeyFingerprint = fingerprint,
             isHardwareKeyReady = ready,
             supportsScreenRecordingDetection = Build.VERSION.SDK_INT >= 35,
+            isFlagSecureActive = shouldEnforceFlagSecure(),
         )
     }
 
