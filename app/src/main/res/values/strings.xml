@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">منارة</string>
+    <string name="tagline">منصتك التعليمية الآمنة للمرحلة الثانوية</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_courses">الكورسات</string>
+    <string name="nav_exams">الامتحانات</string>
+    <string name="nav_subscription">الاشتراك</string>
+    <string name="nav_account">حسابي</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_notifications">الإشعارات</string>
+    <string name="cd_security_shield">حماية المحتوى مفعلة</string>
+    <string name="cd_course_art">غلاف الكورس</string>
+    <string name="cd_play_pause">تشغيل أو إيقاف الفيديو</string>
+    <string name="cd_fullscreen">ملء الشاشة</string>
+    <string name="cd_close">إغلاق</string>
+    <string name="cd_search">بحث</string>
+    <string name="cd_filter">تصفية</string>
+    <string name="error_invalid_code">كود التفعيل غير صحيح أو مستخدم من قبل</string>
+    <string name="error_rate_limited">تجاوزت الحد المسموح. يرجى الانتظار والمحاولة لاحقًا</string>
+</resources>
